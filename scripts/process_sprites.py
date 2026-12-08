@@ -21,6 +21,11 @@ OBJECTS = [
     "field_wheat",
     "field_corn",
     "train",
+    "africa_hut",
+    "africa_totem",
+    "africa_baobab",
+    "meso_ziggurat",
+    "meso_house",
 ]
 
 
@@ -119,7 +124,7 @@ def main() -> None:
             print(f"OK {name}.png -> {out.size[0]}x{out.size[1]} corner_alpha={corner_alpha}")
             processed += 1
 
-    for tex_name in ("grass_tile", "water_tile"):
+    for tex_name in ("grass_tile", "water_tile", "savanna_tile"):
         tex_src = find_raw(tex_name)
         if tex_src:
             with Image.open(tex_src) as gim:

@@ -23,6 +23,9 @@ interface Bullet {
 
 export interface RunnerOptions {
   stage: number;
+  eraName: string;
+  unitName: string;
+  enemyName: string;
   onWin: () => void;
   onClose: () => void;
 }
@@ -33,6 +36,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const LANE_LEFT = 32;
   const LANE_RIGHT = W - 32;
 
+  let mode: 'attack' | 'defense' = 'attack';
   let squad = 3 + Math.floor(opts.stage / 2);
   let playerX = W / 2;
   let targetX = W / 2;
@@ -101,8 +105,13 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   container.innerHTML = `
     <div class="ts-modal runner-modal">
       <div class="modal-head">
-        <h3>⚔️ Vojáci &amp; Brány — Vlna ${opts.stage}</h3>
+        <h3>⚔️ ${opts.unitName} — Vlna ${opts.stage}</h3>
         <button class="modal-close" id="run-close">✕</button>
+      </div>
+      <div class="shop-tabs" style="margin-bottom:8px">
+        <button class="tab-btn active" id="mode-atk">⚔️ Útok</button>
+        <button class="tab-btn" id="mode-def">🛡️ Obrana</button>
+        <span class="muted" style="align-self:center;font-size:11px">vs ${opts.enemyName}</span>
       </div>
       <canvas id="run-canvas" width="${W}" height="${H}" class="runner-canvas"></canvas>
       <div id="run-footer" class="runner-footer">
@@ -127,6 +136,19 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   }
 
   container.querySelector('#run-close')?.addEventListener('click', closeModal);
+  const btnAtk = container.querySelector<HTMLButtonElement>('#mode-atk');
+  const btnDef = container.querySelector<HTMLButtonElement>('#mode-def');
+  btnAtk?.addEventListener('click', () => {
+    mode = 'attack';
+    btnAtk.classList.add('active');
+    btnDef?.classList.remove('active');
+  });
+  btnDef?.addEventListener('click', () => {
+    mode = 'defense';
+    btnDef.classList.add('active');
+    btnAtk?.classList.remove('active');
+    squad = Math.max(squad, 5 + Math.floor(opts.stage / 2));
+  });
 
   const onKeyDown = (e: KeyboardEvent) => keys.add(e.key.toLowerCase());
   const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
@@ -177,7 +199,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     lastTime = now;
 
     if (gameState === 'playing') {
-      const speed = 135;
+      const speed = mode === 'defense' ? 115 : 135;
       distance += speed * dt;
 
       if (keys.has('a') || keys.has('arrowleft')) targetX -= 240 * dt;

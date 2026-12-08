@@ -27,10 +27,14 @@ import {
   xpForNextLevel,
 } from '../data/catalog';
 import { WEEKLY_THEMES } from '../data/events';
+import { ERAS, getEra } from '../data/eras';
+import { openFarmlandModal } from '../minigames/FarmlandModal';
 import { openGateRunnerModal } from '../minigames/GateRunnerModal';
 import { openMatch3Modal } from '../minigames/Match3Modal';
 import { Town25DRenderer } from '../render/Town25DRenderer';
 import {
+  advanceEra,
+  buildMonumentStage,
   buyBuilding,
   buyMarketOffer,
   canFulfillOrder,
@@ -56,7 +60,9 @@ import {
   isRailTile,
   isTileUnlocked,
   moveBuilding,
+  openHouseOfLuckChest,
   plantCrop,
+  recordFarmlandHarvest,
   recordMatch3Win,
   recordRunnerWin,
   refreshMarketEarly,
@@ -91,6 +97,8 @@ type ActiveModal =
   | { type: 'market' }
   | { type: 'match3' }
   | { type: 'runner' }
+  | { type: 'farmland' }
+  | { type: 'era' }
   | { type: 'shop'; tab: 'farming' | 'factory' | 'town' | 'decor' }
   | { type: 'expansion'; zoneId: string }
   | { type: 'save' };
@@ -210,6 +218,7 @@ export class TownshipApp {
           <button class="dock-btn" data-act="shop">${ICONS.shop}<span>Stavby</span></button>
           <button class="dock-btn" data-act="match3">${ICONS.match3}<span>Kostičky</span></button>
           <button class="dock-btn" data-act="runner">${ICONS.runner}<span>Vojáci</span></button>
+          <button class="dock-btn" data-act="farmland">${ICONS.star}<span>Sběr</span></button>
           <button class="dock-btn" data-act="helipad">${ICONS.helipad}<span>Vrtulník</span><em class="badge hidden" id="badge-heli">0</em></button>
           <button class="dock-btn" data-act="train">${ICONS.train}<span>Vlak</span><em class="badge hidden" id="badge-train">!</em></button>
           <button class="dock-btn" data-act="ship">${ICONS.ship}<span>Loď</span></button>
@@ -255,6 +264,9 @@ export class TownshipApp {
       } else if (act === 'runner') {
         this.clearModes();
         this.openModal({ type: 'runner' });
+      } else if (act === 'farmland') {
+        this.clearModes();
+        this.openModal({ type: 'farmland' });
       } else if (act === 'events') {
         this.clearModes();
         this.openModal({ type: 'events' });
@@ -430,7 +442,14 @@ export class TownshipApp {
       return;
     }
 
-    // 3. Railway tap -> train modal
+    // 3. Era Monument tap -> era modal
+    if (x === 15 && y === 10) {
+      audio.playPop();
+      this.openModal({ type: 'era' });
+      return;
+    }
+
+    // 4. Railway tap -> train modal
     if (isRailTile(x, y)) {
       audio.playPop();
       this.openModal({ type: 'train' });
@@ -543,9 +562,12 @@ export class TownshipApp {
     const nextXp = xpForNextLevel(this.state.level);
     const xpPct = Math.min(100, Math.round((this.state.xp / nextXp) * 100));
 
+    const era = getEra(this.state.eraIndex ?? 0);
+
     this.hudEl.innerHTML = `
       <div class="hud-left">
         <button class="hud-chip hud-hub" id="btn-hub" title="Zpět na výběr her">${ICONS.home}</button>
+        <button class="hud-chip hud-btn" id="btn-era" title="Časová linie &amp; Monument">${era.monumentIcon} ${era.name}</button>
         <div class="hud-chip hud-lvl">
           <strong>${ICONS.star} ${this.state.level}</strong>
           <div class="xp-bar"><div class="xp-fill" style="width:${xpPct}%"></div></div>
@@ -565,6 +587,10 @@ export class TownshipApp {
     this.hudEl.querySelector('#btn-hub')?.addEventListener('click', () => {
       this.saveState();
       this.onBackToHub();
+    });
+    this.hudEl.querySelector('#btn-era')?.addEventListener('click', () => {
+      audio.playPop();
+      this.openModal({ type: 'era' });
     });
     this.hudEl.querySelector('#btn-rot')?.addEventListener('click', () => {
       audio.playPop();
@@ -668,8 +694,11 @@ export class TownshipApp {
     } else if (this.modal.type === 'market') {
       this.renderMarketModal();
     } else if (this.modal.type === 'match3') {
+      const era = getEra(this.state.eraIndex ?? 0);
       openMatch3Modal(this.modalEl, {
         level: this.state.match3Level,
+        streak: this.state.match3Streak ?? 0,
+        eraIcons: era.match3Icons,
         tcash: this.state.tcash,
         onSpendTcash: (amt) => {
           if (this.state.tcash < amt) return false;
@@ -684,13 +713,28 @@ export class TownshipApp {
         onClose: () => this.closeModal(),
       });
     } else if (this.modal.type === 'runner') {
+      const era = getEra(this.state.eraIndex ?? 0);
       openGateRunnerModal(this.modalEl, {
         stage: this.state.runnerStage,
+        eraName: era.name,
+        unitName: era.unitName,
+        enemyName: era.enemyName,
         onWin: () => {
           this.handleActionResult(recordRunnerWin(this.state), () => audio.playLevelUp());
         },
         onClose: () => this.closeModal(),
       });
+    } else if (this.modal.type === 'farmland') {
+      const era = getEra(this.state.eraIndex ?? 0);
+      openFarmlandModal(this.modalEl, {
+        eraName: era.name,
+        onComplete: (collectedCount) => {
+          this.handleActionResult(recordFarmlandHarvest(this.state, collectedCount), () => audio.playCoin());
+        },
+        onClose: () => this.closeModal(),
+      });
+    } else if (this.modal.type === 'era') {
+      this.renderEraModal();
     } else if (this.modal.type === 'shop') {
       this.renderShopModal(this.modal.tab);
     } else if (this.modal.type === 'expansion') {
@@ -1351,6 +1395,14 @@ export class TownshipApp {
           </div>
         </div>
 
+        <div class="cloud-box" style="margin-bottom:12px">
+          <h4>🍀 Dům štěstí • Čtyřlístky: ${this.state.clovers ?? 0}/5</h4>
+          <p class="modal-info">Sbírej čtyřlístky z vlaků, vrtulníků a miniher a otevírej truhly s T-Cash a materiálem!</p>
+          <button class="btn-primary btn-sm" id="btn-luck-chest" ${(this.state.clovers ?? 0) >= 5 ? '' : 'disabled'}>
+            Otevřít truhlu štěstí (5 🍀)
+          </button>
+        </div>
+
         <h4 style="margin:0 0 8px;font-size:14px">📅 Denní úkoly</h4>
         <div class="recipe-list">
           ${this.state.dailyTasks
@@ -1376,6 +1428,10 @@ export class TownshipApp {
     `;
 
     this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.querySelector('#btn-luck-chest')?.addEventListener('click', () => {
+      this.handleActionResult(openHouseOfLuckChest(this.state), () => audio.playLevelUp());
+      this.renderModal();
+    });
     this.modalEl.querySelectorAll<HTMLButtonElement>('[data-daily]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.handleActionResult(claimDailyTask(this.state, btn.dataset.daily!), () => audio.playCoin());
@@ -1387,6 +1443,75 @@ export class TownshipApp {
         this.handleActionResult(claimWeeklyMilestone(this.state, Number(btn.dataset.tier)), () => audio.playLevelUp());
         this.renderModal();
       });
+    });
+  }
+
+  private renderEraModal(): void {
+    const era = getEra(this.state.eraIndex ?? 0);
+    const nextEra = ERAS[era.index + 1] ?? null;
+    const stageCost = Math.round(era.monumentCostCoins * (0.6 + (this.state.monumentStage ?? 0) * 0.4));
+    const canAdvance =
+      nextEra !== null &&
+      (this.state.monumentStage ?? 0) >= 3 &&
+      this.state.level >= nextEra.minLevel;
+
+    this.modalEl.innerHTML = `
+      <div class="ts-modal ts-modal-wide">
+        <div class="modal-head">
+          <h3>🏛️ Cesta civilizací — ${era.name} (${era.yearsLabel})</h3>
+          <button class="modal-close" id="m-close">✕</button>
+        </div>
+
+        <div class="cloud-box" style="margin-bottom:12px">
+          <h4>${era.monumentIcon} Monument éry: ${era.monumentName} (${this.state.monumentStage ?? 0}/3)</h4>
+          <p class="modal-info">
+            Doprava: <strong>${era.landTransportLabel}</strong> &amp; <strong>${era.waterTransportLabel}</strong> •
+            Armáda: <strong>${era.unitName}</strong>
+          </p>
+          <div class="modal-actions-row">
+            ${
+              (this.state.monumentStage ?? 0) < 3
+                ? `<button class="btn-primary btn-sm" id="btn-mon-build">Postavit fázi ${(this.state.monumentStage ?? 0) + 1}/3 (${stageCost} 🪙)</button>`
+                : nextEra
+                ? `<button class="btn-primary btn-sm" id="btn-era-next" ${canAdvance ? '' : 'disabled'}>
+                    ${
+                      this.state.level < nextEra.minLevel
+                        ? `🔒 Postup do: ${nextEra.name} (vyžaduje Lvl ${nextEra.minLevel})`
+                        : `🚀 Postoupit do éry: ${nextEra.name} (+10 💵)`
+                    }
+                   </button>`
+                : `<span class="ing-ok">🏆 Nejvyšší postmoderní éra dobyta!</span>`
+            }
+          </div>
+        </div>
+
+        <h4 style="margin:0 0 8px;font-size:14px">⏳ Časová linie (10 ér)</h4>
+        <div class="recipe-list">
+          ${ERAS.map((e) => {
+            const isCur = e.index === era.index;
+            const isDone = e.index < era.index;
+            return `
+              <div class="recipe-row ${isCur ? 'order-ready' : ''}" style="${!isCur && !isDone ? 'opacity:0.65' : ''}">
+                <div>
+                  <strong>${e.monumentIcon} ${e.index + 1}. ${e.name}</strong> <small class="muted">(${e.yearsLabel})</small>
+                  <div class="recipe-ing">${e.landTransportLabel} • ${e.waterTransportLabel} • ${e.unitName}</div>
+                </div>
+                <span class="${isDone ? 'ing-ok' : 'muted'}">${isDone ? '✅' : isCur ? '▶ Aktivní' : `Lvl ${e.minLevel}`}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.querySelector('#btn-mon-build')?.addEventListener('click', () => {
+      this.handleActionResult(buildMonumentStage(this.state), () => audio.playBuild());
+      this.renderModal();
+    });
+    this.modalEl.querySelector('#btn-era-next')?.addEventListener('click', () => {
+      this.handleActionResult(advanceEra(this.state), () => audio.playLevelUp());
+      this.renderModal();
     });
   }
 

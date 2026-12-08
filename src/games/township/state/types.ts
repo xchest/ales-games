@@ -124,7 +124,11 @@ export interface TownshipState {
   expansions: ExpansionZone[];
   lastBonusChestAt: number | null;
   match3Level: number;
+  match3Streak: number;
   runnerStage: number;
+  eraIndex: number;
+  monumentStage: number;
+  clovers: number;
   factoryLevels: Record<string, number>;
   completedQuests: string[];
   dailyKey: string;

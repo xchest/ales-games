@@ -12,6 +12,7 @@ import {
   MAYOR_QUESTS,
   WEEKLY_THEMES,
 } from '../data/events.ts';
+import { ERAS, getEra } from '../data/eras.ts';
 import type {
   ActionResult,
   DailyTask,
@@ -289,7 +290,11 @@ export function ensureTownshipDefaults(state: TownshipState, now = Date.now()): 
   }
 
   if (typeof state.match3Level !== 'number') state.match3Level = 1;
+  if (typeof state.match3Streak !== 'number') state.match3Streak = 0;
   if (typeof state.runnerStage !== 'number') state.runnerStage = 1;
+  if (typeof state.eraIndex !== 'number') state.eraIndex = 0;
+  if (typeof state.monumentStage !== 'number') state.monumentStage = 0;
+  if (typeof state.clovers !== 'number') state.clovers = 5;
   if (!state.factoryLevels) state.factoryLevels = {};
   if (!Array.isArray(state.completedQuests)) state.completedQuests = [];
   if (!state.stats) {
@@ -434,7 +439,11 @@ export function createInitialTownshipState(now = Date.now()): TownshipState {
     expansions,
     lastBonusChestAt: null,
     match3Level: 1,
+    match3Streak: 0,
     runnerStage: 1,
+    eraIndex: 0,
+    monumentStage: 0,
+    clovers: 5,
     factoryLevels: {},
     completedQuests: [],
     dailyKey: getDayKey(now),
@@ -702,6 +711,7 @@ export function fulfillOrder(state: TownshipState, orderId: string, now = Date.n
   state.coins += order.rewardCoins;
   const leveledUp = grantXp(state, order.rewardXp);
   state.stats.ordersCompleted += 1;
+  state.clovers = (state.clovers ?? 0) + 1;
   incrementDailyTask(state, 'order', 1);
   addEventStars(state, 10);
   state.heliFlightUntil = now + 4500;
@@ -756,6 +766,7 @@ export function sendTrain(state: TownshipState, now = Date.now(), rng = Math.ran
   state.train.returnAt = now + 75000;
   state.train.tripsCompleted += 1;
   state.stats.trainsSent += 1;
+  state.clovers = (state.clovers ?? 0) + 2;
   addEventStars(state, 18);
 
   return {
@@ -1023,12 +1034,15 @@ export function refreshMarketEarly(state: TownshipState, now = Date.now(), rng =
 export function recordMatch3Win(state: TownshipState, now = Date.now()): ActionResult {
   ensureTownshipDefaults(state, now);
   const lvl = state.match3Level;
-  const rewardCoins = 45 + lvl * 15;
+  state.match3Streak = (state.match3Streak ?? 0) + 1;
+  const streakBonus = Math.min(3, state.match3Streak) >= 2 ? 15 : 0;
+  const rewardCoins = 45 + lvl * 15 + streakBonus;
   const rewardTcash = 2;
-  const stars = 25;
+  const stars = 25 + (streakBonus > 0 ? 10 : 0);
 
   state.coins += rewardCoins;
   state.tcash += rewardTcash;
+  state.clovers = (state.clovers ?? 0) + 1;
   state.match3Level += 1;
   state.stats.match3Wins += 1;
   incrementDailyTask(state, 'match3', 1);
@@ -1038,7 +1052,7 @@ export function recordMatch3Win(state: TownshipState, now = Date.now()): ActionR
   return {
     ok: true,
     leveledUp,
-    rewardSummary: `🧩 Výhra Lvl ${lvl}! +${rewardCoins} 🪙 +${rewardTcash} 💵 +${stars} ⭐`,
+    rewardSummary: `🧩 Výhra Lvl ${lvl}! +${rewardCoins} 🪙 +${rewardTcash} 💵 +1 🍀 +${stars} ⭐`,
   };
 }
 
@@ -1059,6 +1073,7 @@ export function recordRunnerWin(state: TownshipState, now = Date.now(), rng = Ma
 
   state.coins += rewardCoins;
   state.tcash += rewardTcash;
+  state.clovers = (state.clovers ?? 0) + 1;
   state.runnerStage += 1;
   state.stats.runnerWins += 1;
   incrementDailyTask(state, 'runner', 1);
@@ -1068,8 +1083,94 @@ export function recordRunnerWin(state: TownshipState, now = Date.now(), rng = Ma
   return {
     ok: true,
     leveledUp,
-    rewardSummary: `⚔️ Vlna ${stage} dobyta! +${rewardCoins} 🪙 +${rewardTcash} 💵 ${matIcons.join(' ')} +${stars} ⭐`,
+    rewardSummary: `⚔️ Vlna ${stage} dobyta! +${rewardCoins} 🪙 +${rewardTcash} 💵 +1 🍀 ${matIcons.join(' ')} +${stars} ⭐`,
   };
+}
+
+export function buildMonumentStage(state: TownshipState): ActionResult {
+  ensureTownshipDefaults(state);
+  const era = getEra(state.eraIndex);
+  if (state.monumentStage >= 3) {
+    return { ok: false, message: 'Monument této éry je už dostavěný! Můžeš postoupit dál.' };
+  }
+  const cost = Math.round(era.monumentCostCoins * (0.6 + state.monumentStage * 0.4));
+  if (state.coins < cost) {
+    return { ok: false, message: `Potřebuješ ${cost} 🪙 na fázi ${state.monumentStage + 1}/3.` };
+  }
+  state.coins -= cost;
+  state.monumentStage += 1;
+  addEventStars(state, 20);
+  const leveledUp = grantXp(state, 25 + state.eraIndex * 8);
+  return {
+    ok: true,
+    leveledUp,
+    rewardSummary: `${era.monumentIcon} ${era.monumentName}: Fáze ${state.monumentStage}/3 hotova!`,
+  };
+}
+
+export function advanceEra(state: TownshipState): ActionResult {
+  ensureTownshipDefaults(state);
+  if (state.eraIndex >= ERAS.length - 1) {
+    return { ok: false, message: 'Jsi v nejvyšší postmoderní éře!' };
+  }
+  if (state.monumentStage < 3) {
+    return { ok: false, message: 'Nejdřív dostav Monument této éry (3/3).' };
+  }
+  const nextEra = ERAS[state.eraIndex + 1];
+  if (state.level < nextEra.minLevel) {
+    return { ok: false, message: `Pro éru ${nextEra.name} potřebuješ úroveň města ${nextEra.minLevel}.` };
+  }
+  state.eraIndex += 1;
+  state.monumentStage = 0;
+  state.tcash += 10;
+  state.coins += 100 + state.eraIndex * 40;
+  addEventStars(state, 50);
+  return {
+    ok: true,
+    rewardSummary: `🏛️ Vítej v éře ${nextEra.name}! +10 💵 +${100 + state.eraIndex * 40} 🪙`,
+  };
+}
+
+export function recordFarmlandHarvest(state: TownshipState, collectedCount: number, now = Date.now(), rng = Math.random): ActionResult {
+  ensureTownshipDefaults(state, now);
+  const count = Math.max(1, collectedCount);
+  const coins = 20 + count * 4;
+  const stars = 10 + Math.min(20, count);
+  const matId = TRAIN_MATERIAL_POOL[Math.floor(rng() * TRAIN_MATERIAL_POOL.length)];
+  state.coins += coins;
+  state.clovers = (state.clovers ?? 0) + 1;
+  state.inventory[matId] = (state.inventory[matId] || 0) + 1;
+  addEventStars(state, stars);
+  const leveledUp = grantXp(state, 10 + Math.floor(count / 2));
+  return {
+    ok: true,
+    leveledUp,
+    rewardSummary: `🌾 Sklizeno ${count} ks! +${coins} 🪙 +1 🍀 +1 ${ITEMS[matId].icon} +${stars} ⭐`,
+  };
+}
+
+export function openHouseOfLuckChest(state: TownshipState, rng = Math.random): ActionResult {
+  ensureTownshipDefaults(state);
+  if ((state.clovers ?? 0) < 5) {
+    return { ok: false, message: 'Potřebuješ 5 čtyřlístků 🍀 (získáváš je za vlaky, vrtulníky a minihry).' };
+  }
+  state.clovers -= 5;
+  const roll = rng();
+  if (roll < 0.3) {
+    const tcash = 4 + Math.floor(rng() * 5);
+    state.tcash += tcash;
+    return { ok: true, rewardSummary: `🍀 Výhra z truhly: +${tcash} 💵 T-Cash!` };
+  }
+  if (roll < 0.65) {
+    const coins = 120 + state.level * 35;
+    state.coins += coins;
+    return { ok: true, rewardSummary: `🍀 Výhra z truhly: +${coins} 🪙!` };
+  }
+  const matA = TRAIN_MATERIAL_POOL[Math.floor(rng() * TRAIN_MATERIAL_POOL.length)];
+  const matB = TRAIN_MATERIAL_POOL[Math.floor(rng() * TRAIN_MATERIAL_POOL.length)];
+  state.inventory[matA] = (state.inventory[matA] || 0) + 1;
+  state.inventory[matB] = (state.inventory[matB] || 0) + 1;
+  return { ok: true, rewardSummary: `🍀 Výhra z truhly: +1 ${ITEMS[matA].icon} +1 ${ITEMS[matB].icon}!` };
 }
 
 export function fillShipCrate(state: TownshipState, crateIndex: number): ActionResult {

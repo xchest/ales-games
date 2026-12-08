@@ -1,4 +1,5 @@
 import { BUILDINGS, CROPS, ITEMS } from '../data/catalog';
+import { getEra, type EraDef, type RoadStyle } from '../data/eras';
 import {
   isRailTile,
   isTileOccupied,
@@ -49,6 +50,11 @@ const SPRITE_FILES = [
   'field_wheat',
   'field_corn',
   'train',
+  'africa_hut',
+  'africa_totem',
+  'africa_baobab',
+  'meso_ziggurat',
+  'meso_house',
 ] as const;
 
 export class Town25DRenderer {
@@ -79,6 +85,7 @@ export class Town25DRenderer {
 
   private sprites = new Map<string, HTMLImageElement>();
   private grassPattern: CanvasPattern | null = null;
+  private savannaPattern: CanvasPattern | null = null;
   private waterPattern: CanvasPattern | null = null;
 
   constructor(canvas: HTMLCanvasElement, callbacks: IsoCallbacks) {
@@ -113,6 +120,12 @@ export class Town25DRenderer {
     water.src = './sprites/water_tile.jpg';
     water.onload = () => {
       this.waterPattern = this.ctx.createPattern(water, 'repeat');
+    };
+
+    const savanna = new Image();
+    savanna.src = './sprites/savanna_tile.jpg';
+    savanna.onload = () => {
+      this.savannaPattern = this.ctx.createPattern(savanna, 'repeat');
     };
   }
 
@@ -334,8 +347,9 @@ export class Town25DRenderer {
     ctx.scale(this.zoom, this.zoom);
 
     const t = nowMs / 1000;
+    const era = getEra(state.eraIndex ?? 0);
 
-    // 1. Seamless painterly grass base across the entire 32x32 diamond
+    // 1. Seamless painterly terrain base across the entire 32x32 diamond (era-aware)
     const topP = this.gridToWorld(0, 0);
     const rightP = this.gridToWorld(MAP_SIZE, 0);
     const botP = this.gridToWorld(MAP_SIZE, MAP_SIZE);
@@ -347,8 +361,15 @@ export class Town25DRenderer {
     ctx.lineTo(botP.x, botP.y);
     ctx.lineTo(leftP.x, leftP.y);
     ctx.closePath();
-    ctx.fillStyle = this.grassPattern ?? '#68b85d';
+    ctx.fillStyle =
+      era.terrainTexture === 'savanna_tile.jpg'
+        ? this.savannaPattern ?? '#c2a655'
+        : this.grassPattern ?? '#68b85d';
     ctx.fill();
+    if (era.groundTint && era.groundTint !== 'rgba(0,0,0,0)') {
+      ctx.fillStyle = era.groundTint;
+      ctx.fill();
+    }
 
     // 2. Continuous painterly river (x >= 26) with scrolling water texture & sandy shoreline
     this.drawRiver(ctx, t);
@@ -385,9 +406,9 @@ export class Town25DRenderer {
       }
     }
 
-    // 4. Auto-connecting Roads + living cars
+    // 4. Auto-connecting Roads (era-aware style) + living cars
     const roads = state.buildings.filter((b) => b.defId === 'road');
-    this.drawRoadNetwork(ctx, roads);
+    this.drawRoadNetwork(ctx, roads, era.roadStyle);
     this.drawRoadCars(ctx, roads, t);
 
     // 5. Pier & Illustrated Cargo Ship
@@ -412,9 +433,10 @@ export class Town25DRenderer {
         if (isWaterTile(x, y) || isRailTile(x, y) || isTileUnlocked(state, x, y)) continue;
         if ((x + y * 3) % 7 === 0) {
           const { rx, ry } = this.rotateGrid(x, y);
+          const treeKey = era.spriteOverrides?.tree ?? 'tree';
           items.push({
             depth: rx + ry,
-            draw: () => this.drawSpriteAt(ctx, 'tree', x, y, 0.95, 0.8),
+            draw: () => this.drawSpriteAt(ctx, treeKey, x, y, 0.95, 0.8),
           });
         }
       }
@@ -431,6 +453,17 @@ export class Town25DRenderer {
       });
     }
 
+    // Era Monument at town plaza (15, 10)
+    const monPos = this.rotateGrid(15, 10);
+    items.push({
+      depth: monPos.rx + monPos.ry,
+      draw: () => {
+        const monKey = era.spriteOverrides?.monument ?? 'house';
+        this.drawSpriteAt(ctx, monKey, 15, 10, 1.55);
+        this.drawReadyBubble(ctx, this.gridToWorld(15, 10).x, this.gridToWorld(15, 10).y - 52, `${state.monumentStage ?? 0}/3`, t, '#fde68a');
+      },
+    });
+
     for (const b of state.buildings) {
       if (b.defId === 'road') continue;
       // Offset station slightly north of the railway so train rolls cleanly in front
@@ -438,7 +471,7 @@ export class Town25DRenderer {
       const { rx, ry } = this.rotateGrid(b.x, drawY);
       items.push({
         depth: rx + ry,
-        draw: () => this.drawBuilding(ctx, b, t, nowMs, state),
+        draw: () => this.drawBuilding(ctx, b, t, nowMs, state, era),
       });
     }
 
@@ -579,8 +612,18 @@ export class Town25DRenderer {
     ctx.restore();
   }
 
-  private drawRoadNetwork(ctx: CanvasRenderingContext2D, roads: PlacedBuilding[]): void {
+  private drawRoadNetwork(ctx: CanvasRenderingContext2D, roads: PlacedBuilding[], style: RoadStyle): void {
     const roadSet = new Set(roads.map((r) => `${r.x},${r.y}`));
+    const palette =
+      style === 'trail'
+        ? { curb: '#a16207', surface: '#854d0e', line: 'rgba(254, 243, 199, 0.35)' }
+        : style === 'clay'
+        ? { curb: '#d97706', surface: '#b45309', line: 'rgba(254, 243, 199, 0.5)' }
+        : style === 'stone' || style === 'cobble'
+        ? { curb: '#94a3b8', surface: '#64748b', line: 'rgba(241, 245, 249, 0.6)' }
+        : style === 'smart'
+        ? { curb: '#38bdf8', surface: '#334155', line: 'rgba(125, 211, 252, 0.9)' }
+        : { curb: '#e2e8f0', surface: '#475569', line: 'rgba(254, 249, 195, 0.9)' };
 
     const getCenter = (gx: number, gy: number) => {
       const p = this.gridToWorld(gx, gy);
@@ -593,18 +636,18 @@ export class Town25DRenderer {
       return { x: (c1.x + c2.x) / 2, y: (c1.y + c2.y) / 2 };
     };
 
-    // Pass 1: Sleek continuous sidewalk curb (no clunky diamond blocks)
+    // Pass 1: Sleek continuous curb
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const r of roads) {
       const c = getCenter(r.x, r.y);
-      ctx.fillStyle = '#e2e8f0';
+      ctx.fillStyle = palette.curb;
       ctx.beginPath();
       ctx.ellipse(c.x, c.y, 17, 10, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = '#e2e8f0';
+      ctx.strokeStyle = palette.curb;
       ctx.lineWidth = 24;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         if (roadSet.has(`${r.x + dx},${r.y + dy}`)) {
@@ -617,15 +660,15 @@ export class Town25DRenderer {
       }
     }
 
-    // Pass 2: Smooth slate asphalt surface + center hub
+    // Pass 2: Smooth road surface
     for (const r of roads) {
       const c = getCenter(r.x, r.y);
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = palette.surface;
       ctx.beginPath();
       ctx.ellipse(c.x, c.y, 12, 7.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = '#475569';
+      ctx.strokeStyle = palette.surface;
       ctx.lineWidth = 17;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         if (roadSet.has(`${r.x + dx},${r.y + dy}`)) {
@@ -638,8 +681,8 @@ export class Town25DRenderer {
       }
     }
 
-    // Pass 3: Crisp dashed yellow-white center-lines
-    ctx.strokeStyle = 'rgba(254, 249, 195, 0.9)';
+    // Pass 3: Center lines
+    ctx.strokeStyle = palette.line;
     ctx.lineWidth = 1.8;
     ctx.setLineDash([4, 4]);
     for (const r of roads) {
@@ -798,7 +841,7 @@ export class Town25DRenderer {
     ctx.restore();
   }
 
-  private getSpriteKeyForBuilding(defId: string): string {
+  private getSpriteKeyForBuilding(defId: string, era: EraDef): string {
     if (defId === 'barn') return 'barn';
     if (defId === 'bakery' || defId === 'pizzeria' || defId === 'chocolatier') return 'bakery';
     if (defId === 'feed_mill' || defId === 'dairy' || defId === 'sugar_factory' || defId === 'textile' || defId === 'windmill') {
@@ -807,13 +850,13 @@ export class Town25DRenderer {
     if (defId === 'cowshed' || defId === 'chicken_coop' || defId === 'sheep_farm' || defId === 'apiary') {
       return 'cowshed';
     }
-    if (defId === 'cottage') return 'cottage';
+    if (defId === 'cottage') return era.spriteOverrides?.cottage ?? 'cottage';
     if (defId === 'house' || defId === 'villa' || defId === 'apartment' || defId === 'cafe' || defId === 'school' || defId === 'cinema' || defId === 'hospital') {
-      return 'house';
+      return era.spriteOverrides?.house ?? 'house';
     }
     if (defId === 'station') return 'station';
     if (defId === 'helipad') return 'helipad';
-    if (defId === 'tree') return 'tree';
+    if (defId === 'tree') return era.spriteOverrides?.tree ?? 'tree';
     return 'cottage';
   }
 
@@ -822,7 +865,8 @@ export class Town25DRenderer {
     b: PlacedBuilding,
     t: number,
     nowMs: number,
-    state: TownshipState
+    state: TownshipState,
+    era: EraDef
   ): void {
     const def = BUILDINGS[b.defId];
     if (!def) return;
@@ -902,7 +946,7 @@ export class Town25DRenderer {
     }
 
     // Draw high-res 2.5D illustrated sprite
-    const spriteKey = this.getSpriteKeyForBuilding(b.defId);
+    const spriteKey = this.getSpriteKeyForBuilding(b.defId, era);
     const scale =
       b.defId === 'station' || b.defId === 'barn'
         ? 1.65

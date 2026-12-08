@@ -18,6 +18,8 @@ interface Cell {
 
 export interface Match3Options {
   level: number;
+  streak: number;
+  eraIcons?: string[];
   tcash: number;
   onSpendTcash: (amount: number) => boolean;
   onWin: () => void;
@@ -25,6 +27,10 @@ export interface Match3Options {
 }
 
 export function openMatch3Modal(container: HTMLElement, opts: Match3Options): void {
+  const activeTiles = TILE_TYPES.map((t, i) => ({
+    ...t,
+    icon: opts.eraIcons?.[i] ?? t.icon,
+  }));
   const SIZE = 8;
   const numColors = opts.level >= 4 ? 6 : 5;
   const maxMoves = Math.max(16, 24 - Math.floor(opts.level / 3));
@@ -261,8 +267,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   }
 
   function render(): void {
-    const tA = TILE_TYPES[goalTypeA];
-    const tB = TILE_TYPES[goalTypeB];
+    const tA = activeTiles[goalTypeA];
+    const tB = activeTiles[goalTypeB];
     const won = isGoalMet();
     const lost = movesLeft <= 0 && !won;
 
@@ -270,7 +276,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     container.innerHTML = `
       <div class="ts-modal">
         <div class="modal-head">
-          <h3>🧩 Kostičky — Úroveň ${opts.level}</h3>
+          <h3>🧩 Kostičky — Úroveň ${opts.level} ${opts.streak >= 2 ? `<small>🔥 Série ×${opts.streak}</small>` : ''}</h3>
           <button class="modal-close" id="m3-close">✕</button>
         </div>
 
@@ -292,7 +298,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                   if (!cell || cell.kind === -1) {
                     return `<button class="m3-cell crate" data-r="${r}" data-c="${c}">📦</button>`;
                   }
-                  const t = TILE_TYPES[cell.kind];
+                  const t = activeTiles[cell.kind];
                   const badge = cell.special === 'rocket' ? '🚀' : cell.special === 'bomb' ? '💣' : '';
                   return `
                     <button

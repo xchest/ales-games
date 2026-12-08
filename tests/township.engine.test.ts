@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  advanceEra,
+  buildMonumentStage,
   buyBuilding,
   buyMarketOffer,
   claimDailyTask,
@@ -16,7 +18,9 @@ import {
   getBarnUsed,
   getCurrentMayorQuest,
   harvestField,
+  openHouseOfLuckChest,
   plantCrop,
+  recordFarmlandHarvest,
   recordMatch3Win,
   recordRunnerWin,
   sendTrain,
@@ -180,4 +184,30 @@ test('7. Mayor quest, factory upgrade, Match-3 & Runner rewards, daily/weekly ev
   const offer = state.marketOffers[0];
   assert.equal(buyMarketOffer(state, offer.id, now).ok, true);
   assert.equal(offer.bought, true);
+});
+
+test('8. Era monument, advanceEra, Farmland harvest, and House of Luck chest', () => {
+  const now = 8_000_000;
+  const state = createInitialTownshipState(now);
+  state.coins = 1000;
+  state.level = 2;
+
+  assert.equal(state.eraIndex, 0);
+  assert.equal(buildMonumentStage(state).ok, true);
+  assert.equal(buildMonumentStage(state).ok, true);
+  assert.equal(buildMonumentStage(state).ok, true);
+  assert.equal(state.monumentStage, 3);
+
+  const adv = advanceEra(state);
+  assert.equal(adv.ok, true);
+  assert.equal(state.eraIndex, 1);
+  assert.equal(state.monumentStage, 0);
+
+  const fl = recordFarmlandHarvest(state, 10, now, () => 0.1);
+  assert.equal(fl.ok, true);
+
+  state.clovers = 5;
+  const luck = openHouseOfLuckChest(state, () => 0.1);
+  assert.equal(luck.ok, true);
+  assert.equal(state.clovers, 0);
 });
