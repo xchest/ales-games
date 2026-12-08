@@ -28,7 +28,7 @@ import {
 import { WEEKLY_THEMES } from '../data/events';
 import { openGateRunnerModal } from '../minigames/GateRunnerModal';
 import { openMatch3Modal } from '../minigames/Match3Modal';
-import { Town3DRenderer } from '../render/Town3DRenderer';
+import { Town25DRenderer } from '../render/Town25DRenderer';
 import {
   buyBuilding,
   buyMarketOffer,
@@ -97,7 +97,7 @@ type ActiveModal =
 export class TownshipApp {
   private root: HTMLElement;
   private state: TownshipState;
-  private renderer!: Town3DRenderer;
+  private renderer!: Town25DRenderer;
   private rafId = 0;
   private tickInterval = 0;
   private onBackToHub: () => void;
@@ -228,7 +228,7 @@ export class TownshipApp {
     this.toastEl = this.root.querySelector('#ts-toast')!;
 
     const canvas = this.root.querySelector<HTMLCanvasElement>('#ts-canvas')!;
-    this.renderer = new Town3DRenderer(canvas, {
+    this.renderer = new Town25DRenderer(canvas, {
       onTileTap: (x, y) => this.handleTileTap(x, y),
       onTileDrag: (x, y) => this.handleTileDrag(x, y),
       onHoverTile: (x, y) => {

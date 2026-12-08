@@ -1,0 +1,868 @@
+import { BUILDINGS, CROPS, ITEMS } from '../data/catalog';
+import {
+  isRailTile,
+  isTileOccupied,
+  isTileUnlocked,
+  isWaterTile,
+  MAP_SIZE,
+} from '../state/engine';
+import type { PlacedBuilding, TownshipState } from '../state/types';
+
+export const TILE_W = 88;
+export const TILE_H = 44;
+
+export interface FloatingText {
+  id: number;
+  wx: number;
+  wy: number;
+  text: string;
+  color: string;
+  createdAt: number;
+}
+
+export interface IsoCallbacks {
+  onTileTap: (x: number, y: number) => void;
+  onTileDrag: (x: number, y: number) => void;
+  onHoverTile: (x: number, y: number) => void;
+}
+
+export interface RenderOptions {
+  buildDefId: string | null;
+  moveUid: string | null;
+  hoverTile: { x: number; y: number } | null;
+  dragBrushCropId: string | null;
+  dragHarvestActive: boolean;
+}
+
+const SPRITE_FILES = [
+  'barn',
+  'bakery',
+  'feed_mill',
+  'cowshed',
+  'cottage',
+  'house',
+  'station',
+  'helipad',
+  'tree',
+  'ship',
+] as const;
+
+export class Town25DRenderer {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private camX = 0;
+  private camY = 120;
+  private zoom = 1;
+  private dpr = 1;
+  private width = 800;
+  private height = 600;
+  private camAngleIdx = 0;
+
+  private isPointerDown = false;
+  private pointerMoved = false;
+  private lastPx = 0;
+  private lastPy = 0;
+  private startPx = 0;
+  private startPy = 0;
+  private activePointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDist = 0;
+  private dragActionMode = false;
+  private lastDragTileKey = '';
+
+  private floatingTexts: FloatingText[] = [];
+  private floatId = 1;
+  private callbacks: IsoCallbacks;
+
+  private sprites = new Map<string, HTMLImageElement>();
+  private grassPattern: CanvasPattern | null = null;
+
+  constructor(canvas: HTMLCanvasElement, callbacks: IsoCallbacks) {
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2D canvas not supported');
+    this.ctx = ctx;
+    this.callbacks = callbacks;
+
+    this.preloadAssets();
+    this.resize();
+    this.centerCamera();
+    this.bindEvents();
+  }
+
+  private preloadAssets(): void {
+    for (const key of SPRITE_FILES) {
+      const img = new Image();
+      img.src = `./sprites/${key}.png`;
+      img.onload = () => {
+        this.sprites.set(key, img);
+      };
+    }
+
+    const grass = new Image();
+    grass.src = './sprites/grass_tile.jpg';
+    grass.onload = () => {
+      this.grassPattern = this.ctx.createPattern(grass, 'repeat');
+    };
+  }
+
+  public rotateCamera(): void {
+    this.camAngleIdx = (this.camAngleIdx + 1) % 4;
+    this.centerCamera();
+  }
+
+  public resize(): void {
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = this.canvas.getBoundingClientRect();
+    this.width = Math.max(300, rect.width || window.innerWidth);
+    this.height = Math.max(300, rect.height || window.innerHeight);
+    this.canvas.width = Math.floor(this.width * this.dpr);
+    this.canvas.height = Math.floor(this.height * this.dpr);
+  }
+
+  public centerCamera(): void {
+    const c = this.gridToWorld(14.5, 13.5);
+    this.zoom = this.width < 600 ? 0.85 : 1.05;
+    this.camX = this.width / 2 - c.x * this.zoom;
+    this.camY = this.height / 2 - c.y * this.zoom - 20;
+  }
+
+  public setDragActionMode(enabled: boolean): void {
+    this.dragActionMode = enabled;
+  }
+
+  public addFloatingText(gridX: number, gridY: number, text: string, color = '#fef08a'): void {
+    const p = this.gridToWorld(gridX, gridY);
+    this.floatingTexts.push({
+      id: this.floatId++,
+      wx: p.x,
+      wy: p.y - 28,
+      text,
+      color,
+      createdAt: performance.now(),
+    });
+  }
+
+  private rotateGrid(gx: number, gy: number): { rx: number; ry: number } {
+    const max = MAP_SIZE - 1;
+    if (this.camAngleIdx === 1) return { rx: max - gy, ry: gx };
+    if (this.camAngleIdx === 2) return { rx: max - gx, ry: max - gy };
+    if (this.camAngleIdx === 3) return { rx: gy, ry: max - gx };
+    return { rx: gx, ry: gy };
+  }
+
+  private unrotateGrid(rx: number, ry: number): { x: number; y: number } {
+    const max = MAP_SIZE - 1;
+    if (this.camAngleIdx === 1) return { x: ry, y: max - rx };
+    if (this.camAngleIdx === 2) return { x: max - rx, y: max - ry };
+    if (this.camAngleIdx === 3) return { x: max - ry, y: rx };
+    return { x: rx, y: ry };
+  }
+
+  public gridToWorld(gx: number, gy: number): { x: number; y: number } {
+    const { rx, ry } = this.rotateGrid(gx, gy);
+    return {
+      x: (rx - ry) * (TILE_W / 2),
+      y: (rx + ry) * (TILE_H / 2),
+    };
+  }
+
+  public screenToGrid(sx: number, sy: number): { x: number; y: number } {
+    const wx = (sx - this.camX) / this.zoom;
+    const wy = (sy - this.camY) / this.zoom;
+    const rx = Math.floor((wx / (TILE_W / 2) + wy / (TILE_H / 2)) / 2);
+    const ry = Math.floor((wy / (TILE_H / 2) - wx / (TILE_W / 2)) / 2);
+    return this.unrotateGrid(rx, ry);
+  }
+
+  private bindEvents(): void {
+    this.canvas.addEventListener('pointerdown', (e) => {
+      this.canvas.setPointerCapture(e.pointerId);
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (this.activePointers.size === 1) {
+        this.isPointerDown = true;
+        this.pointerMoved = false;
+        this.lastPx = e.clientX;
+        this.lastPy = e.clientY;
+        this.startPx = e.clientX;
+        this.startPy = e.clientY;
+        this.lastDragTileKey = '';
+
+        if (this.dragActionMode) {
+          const rect = this.canvas.getBoundingClientRect();
+          const tile = this.screenToGrid(e.clientX - rect.left, e.clientY - rect.top);
+          this.lastDragTileKey = `${tile.x},${tile.y}`;
+          this.callbacks.onTileDrag(tile.x, tile.y);
+        }
+      } else if (this.activePointers.size === 2) {
+        const pts = Array.from(this.activePointers.values());
+        this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      }
+    });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (this.activePointers.has(e.pointerId)) {
+        this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      const rect = this.canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const hover = this.screenToGrid(sx, sy);
+      this.callbacks.onHoverTile(hover.x, hover.y);
+
+      if (this.activePointers.size === 2) {
+        const pts = Array.from(this.activePointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (this.lastPinchDist > 0) {
+          const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
+          const midY = (pts[0].y + pts[1].y) / 2 - rect.top;
+          this.applyZoom(dist / this.lastPinchDist, midX, midY);
+        }
+        this.lastPinchDist = dist;
+        this.pointerMoved = true;
+        return;
+      }
+
+      if (!this.isPointerDown) return;
+
+      if (this.dragActionMode) {
+        const key = `${hover.x},${hover.y}`;
+        if (key !== this.lastDragTileKey) {
+          this.lastDragTileKey = key;
+          this.callbacks.onTileDrag(hover.x, hover.y);
+        }
+        this.pointerMoved = true;
+        return;
+      }
+
+      const dx = e.clientX - this.lastPx;
+      const dy = e.clientY - this.lastPy;
+      this.lastPx = e.clientX;
+      this.lastPy = e.clientY;
+      if (Math.hypot(e.clientX - this.startPx, e.clientY - this.startPy) > 7) {
+        this.pointerMoved = true;
+      }
+      this.camX += dx;
+      this.camY += dy;
+    });
+
+    const onUp = (e: PointerEvent) => {
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size < 2) this.lastPinchDist = 0;
+      if (this.isPointerDown && this.activePointers.size === 0) {
+        if (!this.pointerMoved && !this.dragActionMode) {
+          const rect = this.canvas.getBoundingClientRect();
+          const tile = this.screenToGrid(e.clientX - rect.left, e.clientY - rect.top);
+          this.callbacks.onTileTap(tile.x, tile.y);
+        }
+        this.isPointerDown = false;
+      }
+    };
+
+    this.canvas.addEventListener('pointerup', onUp);
+    this.canvas.addEventListener('pointercancel', onUp);
+
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const rect = this.canvas.getBoundingClientRect();
+        const factor = e.deltaY < 0 ? 1.1 : 0.91;
+        this.applyZoom(factor, e.clientX - rect.left, e.clientY - rect.top);
+      },
+      { passive: false }
+    );
+  }
+
+  private applyZoom(factor: number, pivotX: number, pivotY: number): void {
+    const nextZoom = Math.max(0.5, Math.min(2.0, this.zoom * factor));
+    const ratio = nextZoom / this.zoom;
+    this.camX = pivotX - (pivotX - this.camX) * ratio;
+    this.camY = pivotY - (pivotY - this.camY) * ratio;
+    this.zoom = nextZoom;
+  }
+
+  private drawDiamond(
+    ctx: CanvasRenderingContext2D,
+    gx: number,
+    gy: number,
+    fill: string | CanvasPattern,
+    stroke?: string,
+    lineWidth = 1
+  ): void {
+    const p = this.gridToWorld(gx, gy);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + TILE_W / 2, p.y + TILE_H / 2);
+    ctx.lineTo(p.x, p.y + TILE_H);
+    ctx.lineTo(p.x - TILE_W / 2, p.y + TILE_H / 2);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+  }
+
+  public render(state: TownshipState, opts: RenderOptions, nowMs: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.scale(this.dpr, this.dpr);
+
+    // Warm sunlit sky/horizon backdrop
+    const sky = ctx.createLinearGradient(0, 0, 0, this.height);
+    sky.addColorStop(0, '#7dd3fc');
+    sky.addColorStop(1, '#4ade80');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    ctx.translate(this.camX, this.camY);
+    ctx.scale(this.zoom, this.zoom);
+
+    const t = nowMs / 1000;
+
+    // 1. Seamless painterly grass base across the entire 32x32 diamond
+    const topP = this.gridToWorld(0, 0);
+    const rightP = this.gridToWorld(MAP_SIZE, 0);
+    const botP = this.gridToWorld(MAP_SIZE, MAP_SIZE);
+    const leftP = this.gridToWorld(0, MAP_SIZE);
+
+    ctx.beginPath();
+    ctx.moveTo(topP.x, topP.y);
+    ctx.lineTo(rightP.x, rightP.y);
+    ctx.lineTo(botP.x, botP.y);
+    ctx.lineTo(leftP.x, leftP.y);
+    ctx.closePath();
+    ctx.fillStyle = this.grassPattern ?? '#68b85d';
+    ctx.fill();
+
+    // 2. Water river (x >= 26), sandy bank (x = 25), railway (y = 7), and locked forest tint
+    const showGrid = Boolean(opts.buildDefId || opts.moveUid);
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        if (isWaterTile(x, y)) {
+          const wave = Math.sin(t * 2.0 + x * 0.8 + y * 0.6) * 0.5 + 0.5;
+          const fill = wave > 0.62 ? '#38bdf8' : wave > 0.3 ? '#0ea5e9' : '#0284c7';
+          this.drawDiamond(ctx, x, y, fill);
+          if (x === 26) {
+            const p = this.gridToWorld(x, y);
+            ctx.strokeStyle = '#fde68a';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(p.x - TILE_W / 2, p.y + TILE_H / 2);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+          }
+        } else if (isRailTile(x, y)) {
+          this.drawRailTile(ctx, x, y);
+        } else {
+          const unlocked = isTileUnlocked(state, x, y);
+          if (!unlocked) {
+            this.drawDiamond(ctx, x, y, 'rgba(18, 52, 28, 0.38)');
+          } else if (showGrid) {
+            this.drawDiamond(ctx, x, y, 'rgba(255,255,255,0.04)', 'rgba(255,255,255,0.22)', 1);
+          }
+        }
+      }
+    }
+
+    // 3. Build / Move preview highlight
+    if (opts.hoverTile && (opts.buildDefId || opts.moveUid)) {
+      const { x, y } = opts.hoverTile;
+      if (x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE) {
+        const valid =
+          isTileUnlocked(state, x, y) && !isTileOccupied(state, x, y, opts.moveUid ?? undefined);
+        this.drawDiamond(
+          ctx,
+          x,
+          y,
+          valid ? 'rgba(34, 197, 94, 0.45)' : 'rgba(239, 68, 68, 0.45)',
+          valid ? '#15803d' : '#b91c1c',
+          2.5
+        );
+      }
+    }
+
+    // 4. Roads + living cars
+    const roads = state.buildings.filter((b) => b.defId === 'road');
+    for (const r of roads) {
+      this.drawRoadTile(ctx, r.x, r.y);
+    }
+    this.drawRoadCars(ctx, roads, t);
+
+    // 5. Pier & Illustrated Cargo Ship
+    this.drawPierAndShip(ctx, state, t, nowMs);
+
+    // 6. Railway Train
+    this.drawTrain(ctx, state, t, nowMs);
+
+    // 7. Collect renderables (buildings + locked forest trees/locks) sorted back-to-front
+    interface RenderItem {
+      depth: number;
+      draw: () => void;
+    }
+    const items: RenderItem[] = [];
+
+    // Locked forest wild trees & expansion locks
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        if (isWaterTile(x, y) || isRailTile(x, y) || isTileUnlocked(state, x, y)) continue;
+        if ((x + y * 3) % 7 === 0) {
+          const { rx, ry } = this.rotateGrid(x, y);
+          items.push({
+            depth: rx + ry,
+            draw: () => this.drawSpriteAt(ctx, 'tree', x, y, 0.95, 0.8),
+          });
+        }
+      }
+    }
+
+    for (const zone of state.expansions) {
+      if (zone.unlocked) continue;
+      const cx = Math.floor((zone.x1 + zone.x2) / 2);
+      const cy = Math.floor((zone.y1 + zone.y2) / 2);
+      const { rx, ry } = this.rotateGrid(cx, cy);
+      items.push({
+        depth: rx + ry + 0.2,
+        draw: () => this.drawExpansionSign(ctx, cx, cy, zone.costCoins),
+      });
+    }
+
+    for (const b of state.buildings) {
+      if (b.defId === 'road') continue;
+      const { rx, ry } = this.rotateGrid(b.x, b.y);
+      items.push({
+        depth: rx + ry,
+        draw: () => this.drawBuilding(ctx, b, t, nowMs, state),
+      });
+    }
+
+    items.sort((a, b) => a.depth - b.depth);
+    for (const it of items) {
+      it.draw();
+    }
+
+    // 8. Flying Helicopter
+    if (state.heliFlightUntil && state.heliFlightUntil > nowMs) {
+      const progress = 1 - (state.heliFlightUntil - nowMs) / 4500;
+      const helipad = state.buildings.find((b) => b.defId === 'helipad');
+      const origin = helipad ? this.gridToWorld(helipad.x, helipad.y) : { x: 0, y: 0 };
+      const hx = origin.x + Math.sin(progress * Math.PI) * 220;
+      const hy = origin.y - 45 - Math.sin(progress * Math.PI) * 130;
+      this.drawFlyingHelicopter(ctx, hx, hy, t);
+    }
+
+    // 9. Floating texts
+    const alive: FloatingText[] = [];
+    const perfNow = performance.now();
+    for (const ft of this.floatingTexts) {
+      const age = (perfNow - ft.createdAt) / 1100;
+      if (age >= 1) continue;
+      alive.push(ft);
+      ctx.save();
+      ctx.globalAlpha = 1 - age;
+      ctx.font = 'bold 16px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.strokeText(ft.text, ft.wx, ft.wy - age * 34);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.wx, ft.wy - age * 34);
+      ctx.restore();
+    }
+    this.floatingTexts = alive;
+
+    ctx.restore();
+  }
+
+  private drawRailTile(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    this.drawDiamond(ctx, x, y, '#9ca3af', '#6b7280', 0.6);
+    const p = this.gridToWorld(x, y);
+    ctx.strokeStyle = '#57534e';
+    ctx.lineWidth = 3;
+    for (let i = -1; i <= 1; i++) {
+      const ox = i * 10;
+      const oy = i * 5;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 10 + ox, p.y + 15 + oy);
+      ctx.lineTo(p.x + 10 + ox, p.y + 29 + oy);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#e5e7eb';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(p.x - TILE_W * 0.28, p.y + TILE_H * 0.25);
+    ctx.lineTo(p.x + TILE_W * 0.22, p.y + TILE_H * 0.75);
+    ctx.moveTo(p.x - TILE_W * 0.16, p.y + TILE_H * 0.15);
+    ctx.lineTo(p.x + TILE_W * 0.34, p.y + TILE_H * 0.65);
+    ctx.stroke();
+  }
+
+  private drawRoadTile(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    this.drawDiamond(ctx, x, y, '#64748b', '#94a3b8', 2);
+    const p = this.gridToWorld(x, y);
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(p.x - TILE_W * 0.22, p.y + TILE_H * 0.28);
+    ctx.lineTo(p.x + TILE_W * 0.22, p.y + TILE_H * 0.72);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  private drawRoadCars(ctx: CanvasRenderingContext2D, roads: PlacedBuilding[], t: number): void {
+    if (roads.length < 2) return;
+    const carColors = ['#ef4444', '#facc15', '#3b82f6'];
+    const count = Math.min(3, Math.floor(roads.length / 2));
+    for (let i = 0; i < count; i++) {
+      const r = roads[Math.floor((t * 1.4 + i * 2.1) % roads.length)];
+      const p = this.gridToWorld(r.x, r.y);
+      const bob = Math.sin(t * 8 + i) * 1;
+      ctx.save();
+      ctx.fillStyle = carColors[i % carColors.length];
+      ctx.beginPath();
+      ctx.roundRect(p.x - 8, p.y + TILE_H * 0.4 + bob, 16, 9, 4);
+      ctx.fill();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(p.x - 4, p.y + TILE_H * 0.4 + bob + 1.5, 8, 4);
+      ctx.restore();
+    }
+  }
+
+  private drawPierAndShip(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, nowMs: number): void {
+    // Wooden pier at (25.2, 16)
+    const pierP = this.gridToWorld(25, 16);
+    ctx.save();
+    ctx.fillStyle = '#92400e';
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(pierP.x - 10, pierP.y + 4, 42, 22, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    let sx = 27.2;
+    let sy = 16;
+    if (state.ship?.status === 'sailing' && state.ship.returnAt) {
+      const frac = 1 - Math.max(0, state.ship.returnAt - nowMs) / 180_000;
+      sy = 16 + Math.sin(frac * Math.PI) * 14;
+      sx = 27.5 + Math.sin(frac * Math.PI) * 2;
+    }
+
+    const sp = this.gridToWorld(sx, sy);
+    const bob = Math.sin(t * 2.4) * 3;
+    const shipImg = this.sprites.get('ship');
+    if (shipImg) {
+      const w = 135;
+      const h = (shipImg.height / shipImg.width) * w;
+      ctx.drawImage(shipImg, sp.x - w / 2, sp.y + TILE_H * 0.5 - h * 0.72 + bob, w, h);
+    }
+  }
+
+  private drawTrain(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, nowMs: number): void {
+    let trainX = 13;
+    if (state.train.status === 'traveling' && state.train.returnAt) {
+      const frac = 1 - Math.max(0, state.train.returnAt - nowMs) / 75000;
+      if (frac < 0.25) trainX = 13 + frac * 4 * 14;
+      else if (frac > 0.75) trainX = -3 + (frac - 0.75) * 4 * 16;
+      else return;
+    }
+
+    const p = this.gridToWorld(trainX, 7);
+    ctx.save();
+    // Locomotive
+    ctx.fillStyle = '#dc2626';
+    ctx.strokeStyle = '#7f1d1d';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(p.x - 18, p.y + 4, 36, 20, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(p.x + 4, p.y - 4, 10, 10);
+
+    // Steam puff
+    const puff = (t * 16) % 16;
+    ctx.globalAlpha = Math.max(0.1, 1 - puff / 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(p.x + 9, p.y - 8 - puff, 5 + puff * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    for (let i = 0; i < state.train.crates.length; i++) {
+      const wp = this.gridToWorld(trainX - (i + 1) * 0.95, 7);
+      ctx.fillStyle = state.train.crates[i].filled ? '#f59e0b' : '#94a3b8';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(wp.x - 13, wp.y + 8, 26, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawExpansionSign(ctx: CanvasRenderingContext2D, gx: number, gy: number, cost: number): void {
+    const p = this.gridToWorld(gx, gy);
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(p.x - 32, p.y + 4, 64, 24, 12);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`🔒 ${cost}`, p.x, p.y + 16);
+    ctx.restore();
+  }
+
+  private drawSpriteAt(
+    ctx: CanvasRenderingContext2D,
+    spriteKey: string,
+    gx: number,
+    gy: number,
+    scale = 1.35,
+    alpha = 1
+  ): void {
+    const img = this.sprites.get(spriteKey);
+    const p = this.gridToWorld(gx, gy);
+    const groundY = p.y + TILE_H * 0.72;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // Soft ground drop shadow
+    ctx.fillStyle = 'rgba(15, 35, 18, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + TILE_H * 0.56, TILE_W * 0.42 * scale * 0.75, TILE_H * 0.35 * scale * 0.75, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (img) {
+      const drawW = TILE_W * scale;
+      const drawH = (img.height / img.width) * drawW;
+      ctx.drawImage(img, p.x - drawW / 2, groundY - drawH, drawW, drawH);
+    }
+    ctx.restore();
+  }
+
+  private getSpriteKeyForBuilding(defId: string): string {
+    if (defId === 'barn') return 'barn';
+    if (defId === 'bakery' || defId === 'pizzeria' || defId === 'chocolatier') return 'bakery';
+    if (defId === 'feed_mill' || defId === 'dairy' || defId === 'sugar_factory' || defId === 'textile' || defId === 'windmill') {
+      return 'feed_mill';
+    }
+    if (defId === 'cowshed' || defId === 'chicken_coop' || defId === 'sheep_farm' || defId === 'apiary') {
+      return 'cowshed';
+    }
+    if (defId === 'cottage') return 'cottage';
+    if (defId === 'house' || defId === 'villa' || defId === 'apartment' || defId === 'cafe' || defId === 'school' || defId === 'cinema' || defId === 'hospital') {
+      return 'house';
+    }
+    if (defId === 'station') return 'station';
+    if (defId === 'helipad') return 'helipad';
+    if (defId === 'tree') return 'tree';
+    return 'cottage';
+  }
+
+  private drawBuilding(
+    ctx: CanvasRenderingContext2D,
+    b: PlacedBuilding,
+    t: number,
+    nowMs: number,
+    state: TownshipState
+  ): void {
+    const def = BUILDINGS[b.defId];
+    if (!def) return;
+    const p = this.gridToWorld(b.x, b.y);
+
+    // Fields
+    if (b.defId === 'field' && b.field) {
+      this.drawDiamond(ctx, b.x, b.y, '#78350f', '#451a03', 2);
+      ctx.strokeStyle = '#5c280b';
+      ctx.lineWidth = 1.6;
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(p.x - 18 + i * 8, p.y + 16 + i * 4);
+        ctx.lineTo(p.x + 10 + i * 8, p.y + 30 + i * 4);
+        ctx.stroke();
+      }
+
+      if (b.field.cropId) {
+        const crop = CROPS.find((c) => c.id === b.field!.cropId);
+        const total = (crop?.growTimeSec ?? 15) * 1000;
+        const progress = b.field.readyAt
+          ? Math.min(1, Math.max(0.1, 1 - (b.field.readyAt - nowMs) / total))
+          : 1;
+        const ready = progress >= 1;
+
+        ctx.save();
+        if (ready) {
+          const sway = Math.sin(t * 3.8 + b.x) * 2.5;
+          ctx.font = '26px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(crop?.icon ?? '🌾', p.x + sway, p.y + TILE_H * 0.65);
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(p.x + 16, p.y + 4 + Math.sin(t * 5) * 2, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = progress < 0.45 ? '#86efac' : '#22c55e';
+          const count = progress < 0.45 ? 4 : 6;
+          for (let s = 0; s < count; s++) {
+            const sx = p.x - 14 + (s % 3) * 14;
+            const sy = p.y + 16 + Math.floor(s / 3) * 9;
+            ctx.beginPath();
+            ctx.arc(sx, sy, progress < 0.45 ? 3 : 4.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = 'rgba(0,0,0,0.55)';
+          ctx.fillRect(p.x - 16, p.y + TILE_H - 7, 32, 5);
+          ctx.fillStyle = '#4ade80';
+          ctx.fillRect(p.x - 16, p.y + TILE_H - 7, 32 * progress, 5);
+        }
+        ctx.restore();
+      }
+      return;
+    }
+
+    // Park fountain
+    if (b.defId === 'park') {
+      this.drawDiamond(ctx, b.x, b.y, '#86efac', '#16a34a', 1.5);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + 22, 20, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      const splash = Math.abs(Math.sin(t * 4)) * 8;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y + 13 - splash, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    // Draw high-res 2.5D illustrated sprite
+    const spriteKey = this.getSpriteKeyForBuilding(b.defId);
+    const scale =
+      b.defId === 'station' || b.defId === 'barn'
+        ? 1.65
+        : b.defId === 'tree'
+        ? 1.15
+        : def.kind === 'community' || b.defId === 'apartment'
+        ? 1.55
+        : 1.4;
+
+    this.drawSpriteAt(ctx, spriteKey, b.x, b.y, scale);
+
+    // Differentiating icon badge for buildings sharing a base sprite
+    if (
+      b.defId !== spriteKey &&
+      b.defId !== 'road' &&
+      b.defId !== 'field' &&
+      b.defId !== 'tree'
+    ) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 251, 235, 0.92)';
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(p.x + 22, p.y - 6, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(def.icon, p.x + 22, p.y - 5);
+      ctx.restore();
+    }
+
+    // Active factory smoke puffs
+    if (b.factory && b.factory.queue.length > 0) {
+      const smokeY = (t * 22) % 24;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.1, 1 - smokeY / 24);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(p.x + 14, p.y - 44 - smokeY, 5 + smokeY * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Ready product bubbles
+    if (b.factory && b.factory.finished.length > 0) {
+      const item = ITEMS[b.factory.finished[0]];
+      this.drawReadyBubble(ctx, p.x, p.y - 52, item?.icon ?? '✅', t);
+    } else if (b.animalFarm && b.animalFarm.slots.some((s) => s.state === 'ready')) {
+      this.drawReadyBubble(ctx, p.x, p.y - 44, '✨', t);
+    } else if (b.defId === 'helipad') {
+      const readyCount = state.orders.filter(
+        (o) =>
+          o.cooldownUntil === null &&
+          Object.entries(o.items).every(([id, qty]) => (state.inventory[id] || 0) >= qty)
+      ).length;
+      if (readyCount > 0) {
+        this.drawReadyBubble(ctx, p.x, p.y - 44, `${readyCount}`, t, '#22c55e');
+      }
+    }
+  }
+
+  private drawReadyBubble(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    label: string,
+    t: number,
+    bg = '#fef08a'
+  ): void {
+    const bob = Math.sin(t * 4) * 3.5;
+    ctx.save();
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y + bob, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x, y + bob + 1);
+    ctx.restore();
+  }
+
+  private drawFlyingHelicopter(ctx: CanvasRenderingContext2D, hx: number, hy: number, t: number): void {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(hx, hy + 48, 18, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.ellipse(hx, hy, 16, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath();
+    ctx.arc(hx + 6, hy - 1, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    const bladeW = 24 * Math.cos(t * 28);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(hx - bladeW, hy - 12);
+    ctx.lineTo(hx + bladeW, hy - 12);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
