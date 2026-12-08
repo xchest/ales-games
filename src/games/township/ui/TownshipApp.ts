@@ -1,4 +1,5 @@
 import { audio } from '../../../shared/audio';
+import { ICONS } from '../../../shared/icons';
 import {
   clearCloudConfig,
   createSecretSaveGist,
@@ -206,16 +207,16 @@ export class TownshipApp {
         <div class="ts-toast hidden" id="ts-toast"></div>
 
         <nav class="ts-dock" id="ts-dock">
-          <button class="dock-btn" data-act="shop">🏗️<span>Stavby</span></button>
-          <button class="dock-btn" data-act="match3">🧩<span>Kostičky</span></button>
-          <button class="dock-btn" data-act="runner">⚔️<span>Vojáci</span></button>
-          <button class="dock-btn" data-act="helipad">🚁<span>Vrtulník</span><em class="badge hidden" id="badge-heli">0</em></button>
-          <button class="dock-btn" data-act="train">🚂<span>Vlak</span><em class="badge hidden" id="badge-train">!</em></button>
-          <button class="dock-btn" data-act="ship">🚢<span>Loď</span></button>
-          <button class="dock-btn" data-act="barn">🏚️<span>Stodola</span></button>
-          <button class="dock-btn" data-act="events">🏆<span>Eventy</span><em class="badge hidden" id="badge-events">!</em></button>
-          <button class="dock-btn" data-act="market">🛒<span>Trh</span></button>
-          <button class="dock-btn" data-act="move">✋<span>Přesun</span></button>
+          <button class="dock-btn" data-act="shop">${ICONS.shop}<span>Stavby</span></button>
+          <button class="dock-btn" data-act="match3">${ICONS.match3}<span>Kostičky</span></button>
+          <button class="dock-btn" data-act="runner">${ICONS.runner}<span>Vojáci</span></button>
+          <button class="dock-btn" data-act="helipad">${ICONS.helipad}<span>Vrtulník</span><em class="badge hidden" id="badge-heli">0</em></button>
+          <button class="dock-btn" data-act="train">${ICONS.train}<span>Vlak</span><em class="badge hidden" id="badge-train">!</em></button>
+          <button class="dock-btn" data-act="ship">${ICONS.ship}<span>Loď</span></button>
+          <button class="dock-btn" data-act="barn">${ICONS.barn}<span>Stodola</span></button>
+          <button class="dock-btn" data-act="events">${ICONS.events}<span>Eventy</span><em class="badge hidden" id="badge-events">!</em></button>
+          <button class="dock-btn" data-act="market">${ICONS.market}<span>Trh</span></button>
+          <button class="dock-btn" data-act="move">${ICONS.move}<span>Přesun</span></button>
         </nav>
 
         <div class="ts-modal-backdrop hidden" id="ts-modal"></div>
@@ -544,20 +545,20 @@ export class TownshipApp {
 
     this.hudEl.innerHTML = `
       <div class="hud-left">
-        <button class="hud-chip hud-hub" id="btn-hub" title="Zpět na výběr her">🏠</button>
+        <button class="hud-chip hud-hub" id="btn-hub" title="Zpět na výběr her">${ICONS.home}</button>
         <div class="hud-chip hud-lvl">
-          <strong>⭐ ${this.state.level}</strong>
+          <strong>${ICONS.star} ${this.state.level}</strong>
           <div class="xp-bar"><div class="xp-fill" style="width:${xpPct}%"></div></div>
         </div>
-        <div class="hud-chip">👥 ${pop.current}/${pop.cap}</div>
+        <div class="hud-chip">${ICONS.pop} ${pop.current}/${pop.cap}</div>
       </div>
       <div class="hud-right">
-        <div class="hud-chip">🪙 ${this.state.coins}</div>
-        <div class="hud-chip">💵 ${this.state.tcash}</div>
-        <div class="hud-chip">🏚️ ${barnUsed}/${this.state.barnCapacity}</div>
-        <button class="hud-chip hud-btn" id="btn-rot" title="Otočit 3D kameru o 90°">🔄</button>
-        <button class="hud-chip hud-btn" id="btn-save" title="Uložení / Přenos PC↔Mobil">💾</button>
-        <button class="hud-chip hud-btn" id="btn-mute" title="Zvuk">${audio.isMuted() ? '🔇' : '🔊'}</button>
+        <div class="hud-chip">${ICONS.coin} ${this.state.coins}</div>
+        <div class="hud-chip">${ICONS.tcash} ${this.state.tcash}</div>
+        <div class="hud-chip">${ICONS.barn} ${barnUsed}/${this.state.barnCapacity}</div>
+        <button class="hud-chip hud-btn" id="btn-rot" title="Otočit 2.5D kameru o 90°">${ICONS.rotate}</button>
+        <button class="hud-chip hud-btn" id="btn-save" title="Uložení / Přenos PC↔Mobil">${ICONS.save}</button>
+        <button class="hud-chip hud-btn" id="btn-mute" title="Zvuk">${audio.isMuted() ? ICONS.soundOff : ICONS.soundOn}</button>
       </div>
     `;
 

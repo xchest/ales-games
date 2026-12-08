@@ -45,6 +45,10 @@ const SPRITE_FILES = [
   'helipad',
   'tree',
   'ship',
+  'field_empty',
+  'field_wheat',
+  'field_corn',
+  'train',
 ] as const;
 
 export class Town25DRenderer {
@@ -349,20 +353,17 @@ export class Town25DRenderer {
     // 2. Continuous painterly river (x >= 26) with scrolling water texture & sandy shoreline
     this.drawRiver(ctx, t);
 
-    // 2b. Railway (y = 7), locked forest tint, and optional build grid
+    // 2b. Continuous railway embankment (y = 7), locked forest tint, and optional build grid
+    this.drawRailway(ctx);
     const showGrid = Boolean(opts.buildDefId || opts.moveUid);
     for (let y = 0; y < MAP_SIZE; y++) {
       for (let x = 0; x < MAP_SIZE; x++) {
-        if (isWaterTile(x, y)) continue;
-        if (isRailTile(x, y)) {
-          this.drawRailTile(ctx, x, y);
-        } else {
-          const unlocked = isTileUnlocked(state, x, y);
-          if (!unlocked) {
-            this.drawDiamond(ctx, x, y, 'rgba(18, 52, 28, 0.38)');
-          } else if (showGrid) {
-            this.drawDiamond(ctx, x, y, 'rgba(255,255,255,0.04)', 'rgba(255,255,255,0.22)', 1);
-          }
+        if (isWaterTile(x, y) || isRailTile(x, y)) continue;
+        const unlocked = isTileUnlocked(state, x, y);
+        if (!unlocked) {
+          this.drawDiamond(ctx, x, y, 'rgba(18, 52, 28, 0.38)');
+        } else if (showGrid) {
+          this.drawDiamond(ctx, x, y, 'rgba(255,255,255,0.04)', 'rgba(255,255,255,0.22)', 1);
         }
       }
     }
@@ -392,15 +393,18 @@ export class Town25DRenderer {
     // 5. Pier & Illustrated Cargo Ship
     this.drawPierAndShip(ctx, state, t, nowMs);
 
-    // 6. Railway Train
-    this.drawTrain(ctx, state, t, nowMs);
-
-    // 7. Collect renderables (buildings + locked forest trees/locks) sorted back-to-front
+    // 6. Collect renderables (station, train, buildings, forest trees/locks) sorted back-to-front
     interface RenderItem {
       depth: number;
       draw: () => void;
     }
     const items: RenderItem[] = [];
+
+    // Train on y = 7 (in front of station which is drawn at y - 0.65)
+    items.push({
+      depth: this.rotateGrid(13, 7).rx + this.rotateGrid(13, 7).ry + 0.1,
+      draw: () => this.drawTrain(ctx, state, t, nowMs),
+    });
 
     // Locked forest wild trees & expansion locks
     for (let y = 0; y < MAP_SIZE; y++) {
@@ -429,7 +433,9 @@ export class Town25DRenderer {
 
     for (const b of state.buildings) {
       if (b.defId === 'road') continue;
-      const { rx, ry } = this.rotateGrid(b.x, b.y);
+      // Offset station slightly north of the railway so train rolls cleanly in front
+      const drawY = b.defId === 'station' ? b.y - 0.85 : b.y;
+      const { rx, ry } = this.rotateGrid(b.x, drawY);
       items.push({
         depth: rx + ry,
         draw: () => this.drawBuilding(ctx, b, t, nowMs, state),
@@ -474,27 +480,51 @@ export class Town25DRenderer {
     ctx.restore();
   }
 
-  private drawRailTile(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-    this.drawDiamond(ctx, x, y, '#9ca3af', '#6b7280', 0.6);
-    const p = this.gridToWorld(x, y);
+  private drawRailway(ctx: CanvasRenderingContext2D): void {
+    const pStart = this.gridToWorld(0, 7.5);
+    const pEnd = this.gridToWorld(25.8, 7.5);
+    ctx.save();
+    ctx.lineCap = 'butt';
+
+    // Continuous gravel embankment
+    ctx.strokeStyle = '#78716c';
+    ctx.lineWidth = 30;
+    ctx.beginPath();
+    ctx.moveTo(pStart.x, pStart.y);
+    ctx.lineTo(pEnd.x, pEnd.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#a8a29e';
+    ctx.lineWidth = 24;
+    ctx.beginPath();
+    ctx.moveTo(pStart.x, pStart.y);
+    ctx.lineTo(pEnd.x, pEnd.y);
+    ctx.stroke();
+
+    // Wooden sleepers
     ctx.strokeStyle = '#57534e';
-    ctx.lineWidth = 3;
-    for (let i = -1; i <= 1; i++) {
-      const ox = i * 10;
-      const oy = i * 5;
+    ctx.lineWidth = 3.5;
+    for (let x = 0.2; x < 25.6; x += 0.36) {
+      const a = this.gridToWorld(x, 7.22);
+      const b = this.gridToWorld(x, 7.78);
       ctx.beginPath();
-      ctx.moveTo(p.x - 10 + ox, p.y + 15 + oy);
-      ctx.lineTo(p.x + 10 + ox, p.y + 29 + oy);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
       ctx.stroke();
     }
+
+    // Twin gleaming steel rails
     ctx.strokeStyle = '#e5e7eb';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(p.x - TILE_W * 0.28, p.y + TILE_H * 0.25);
-    ctx.lineTo(p.x + TILE_W * 0.22, p.y + TILE_H * 0.75);
-    ctx.moveTo(p.x - TILE_W * 0.16, p.y + TILE_H * 0.15);
-    ctx.lineTo(p.x + TILE_W * 0.34, p.y + TILE_H * 0.65);
-    ctx.stroke();
+    ctx.lineWidth = 2.4;
+    for (const yOff of [7.34, 7.66]) {
+      const ra = this.gridToWorld(0, yOff);
+      const rb = this.gridToWorld(25.8, yOff);
+      ctx.beginPath();
+      ctx.moveTo(ra.x, ra.y);
+      ctx.lineTo(rb.x, rb.y);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawRiver(ctx: CanvasRenderingContext2D, t: number): void {
@@ -563,35 +593,19 @@ export class Town25DRenderer {
       return { x: (c1.x + c2.x) / 2, y: (c1.y + c2.y) / 2 };
     };
 
-    // Pass 1: Stone curb base under each road tile & connected arms
-    for (const r of roads) {
-      this.drawDiamond(ctx, r.x, r.y, '#cbd5e1', '#94a3b8', 1.2);
-      const c = getCenter(r.x, r.y);
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 24;
-      ctx.lineCap = 'round';
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        if (roadSet.has(`${r.x + dx},${r.y + dy}`)) {
-          const mid = getEdgeMid(r.x, r.y, r.x + dx, r.y + dy);
-          ctx.beginPath();
-          ctx.moveTo(c.x, c.y);
-          ctx.lineTo(mid.x, mid.y);
-          ctx.stroke();
-        }
-      }
-    }
-
-    // Pass 2: Smooth asphalt surface + center hub
+    // Pass 1: Sleek continuous sidewalk curb (no clunky diamond blocks)
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     for (const r of roads) {
       const c = getCenter(r.x, r.y);
-      ctx.fillStyle = '#526071';
+      ctx.fillStyle = '#e2e8f0';
       ctx.beginPath();
-      ctx.ellipse(c.x, c.y, 13, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(c.x, c.y, 17, 10, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = '#526071';
-      ctx.lineWidth = 18;
-      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 24;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         if (roadSet.has(`${r.x + dx},${r.y + dy}`)) {
           const mid = getEdgeMid(r.x, r.y, r.x + dx, r.y + dy);
@@ -603,8 +617,29 @@ export class Town25DRenderer {
       }
     }
 
-    // Pass 3: Crisp dashed white center-lines
-    ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+    // Pass 2: Smooth slate asphalt surface + center hub
+    for (const r of roads) {
+      const c = getCenter(r.x, r.y);
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, 12, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 17;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (roadSet.has(`${r.x + dx},${r.y + dy}`)) {
+          const mid = getEdgeMid(r.x, r.y, r.x + dx, r.y + dy);
+          ctx.beginPath();
+          ctx.moveTo(c.x, c.y);
+          ctx.lineTo(mid.x, mid.y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Pass 3: Crisp dashed yellow-white center-lines
+    ctx.strokeStyle = 'rgba(254, 249, 195, 0.9)';
     ctx.lineWidth = 1.8;
     ctx.setLineDash([4, 4]);
     for (const r of roads) {
@@ -620,6 +655,7 @@ export class Town25DRenderer {
       }
     }
     ctx.setLineDash([]);
+    ctx.restore();
   }
 
   private drawRoadCars(ctx: CanvasRenderingContext2D, roads: PlacedBuilding[], t: number): void {
@@ -681,38 +717,22 @@ export class Town25DRenderer {
       else return;
     }
 
-    const p = this.gridToWorld(trainX, 7);
+    const p = this.gridToWorld(trainX, 7.5);
+    const trainImg = this.sprites.get('train');
     ctx.save();
-    // Locomotive
-    ctx.fillStyle = '#dc2626';
-    ctx.strokeStyle = '#7f1d1d';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(p.x - 18, p.y + 4, 36, 20, 6);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(p.x + 4, p.y - 4, 10, 10);
+    if (trainImg) {
+      const w = 138;
+      const h = (trainImg.height / trainImg.width) * w;
+      ctx.drawImage(trainImg, p.x - w / 2, p.y - h * 0.76, w, h);
+    }
 
     // Steam puff
-    const puff = (t * 16) % 16;
-    ctx.globalAlpha = Math.max(0.1, 1 - puff / 16);
+    const puff = (t * 16) % 18;
+    ctx.globalAlpha = Math.max(0.1, 1 - puff / 18);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(p.x + 9, p.y - 8 - puff, 5 + puff * 0.2, 0, Math.PI * 2);
+    ctx.arc(p.x + 20, p.y - 38 - puff, 5 + puff * 0.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.globalAlpha = 1;
-
-    for (let i = 0; i < state.train.crates.length; i++) {
-      const wp = this.gridToWorld(trainX - (i + 1) * 0.95, 7);
-      ctx.fillStyle = state.train.crates[i].filled ? '#f59e0b' : '#94a3b8';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(wp.x - 13, wp.y + 8, 26, 16, 4);
-      ctx.fill();
-      ctx.stroke();
-    }
     ctx.restore();
   }
 
@@ -751,7 +771,7 @@ export class Town25DRenderer {
     ctx.globalAlpha = alpha;
 
     // Subtle courtyard pad for major buildings so they sit firmly planted
-    if (spriteKey !== 'tree' && spriteKey !== 'cowshed') {
+    if (spriteKey !== 'tree' && spriteKey !== 'cowshed' && !spriteKey.startsWith('field_')) {
       ctx.fillStyle = 'rgba(217, 179, 130, 0.34)';
       ctx.beginPath();
       ctx.ellipse(p.x, p.y + TILE_H * 0.56, TILE_W * 0.38, TILE_H * 0.38, 0, 0, Math.PI * 2);
@@ -808,51 +828,56 @@ export class Town25DRenderer {
     if (!def) return;
     const p = this.gridToWorld(b.x, b.y);
 
-    // Fields
+    // Illustrated Fields
     if (b.defId === 'field' && b.field) {
-      this.drawDiamond(ctx, b.x, b.y, '#78350f', '#451a03', 2);
-      ctx.strokeStyle = '#5c280b';
-      ctx.lineWidth = 1.6;
-      for (let i = -1; i <= 1; i++) {
-        ctx.beginPath();
-        ctx.moveTo(p.x - 18 + i * 8, p.y + 16 + i * 4);
-        ctx.lineTo(p.x + 10 + i * 8, p.y + 30 + i * 4);
-        ctx.stroke();
+      if (!b.field.cropId) {
+        this.drawSpriteAt(ctx, 'field_empty', b.x, b.y, 1.08);
+        return;
       }
 
-      if (b.field.cropId) {
-        const crop = CROPS.find((c) => c.id === b.field!.cropId);
-        const total = (crop?.growTimeSec ?? 15) * 1000;
-        const progress = b.field.readyAt
-          ? Math.min(1, Math.max(0.1, 1 - (b.field.readyAt - nowMs) / total))
-          : 1;
-        const ready = progress >= 1;
+      const crop = CROPS.find((c) => c.id === b.field!.cropId);
+      const total = (crop?.growTimeSec ?? 15) * 1000;
+      const progress = b.field.readyAt
+        ? Math.min(1, Math.max(0.1, 1 - (b.field.readyAt - nowMs) / total))
+        : 1;
+      const ready = progress >= 1;
 
-        ctx.save();
-        if (ready) {
-          const sway = Math.sin(t * 3.8 + b.x) * 2.5;
-          ctx.font = '26px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(crop?.icon ?? '🌾', p.x + sway, p.y + TILE_H * 0.65);
-          ctx.fillStyle = '#fde047';
-          ctx.beginPath();
-          ctx.arc(p.x + 16, p.y + 4 + Math.sin(t * 5) * 2, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = progress < 0.45 ? '#86efac' : '#22c55e';
-          const count = progress < 0.45 ? 4 : 6;
-          for (let s = 0; s < count; s++) {
-            const sx = p.x - 14 + (s % 3) * 14;
-            const sy = p.y + 16 + Math.floor(s / 3) * 9;
+      if (ready) {
+        const cropSprite =
+          crop?.id === 'corn' || crop?.id === 'carrot' || crop?.id === 'potato'
+            ? 'field_corn'
+            : 'field_wheat';
+        this.drawSpriteAt(ctx, cropSprite, b.x, b.y, 1.12);
+
+        if (crop?.id === 'strawberry' || crop?.id === 'tomato') {
+          ctx.fillStyle = '#ef4444';
+          for (const [ox, oy] of [[-12, 16], [8, 12], [-2, 24], [14, 22]]) {
             ctx.beginPath();
-            ctx.arc(sx, sy, progress < 0.45 ? 3 : 4.5, 0, Math.PI * 2);
+            ctx.arc(p.x + ox, p.y + oy, 3.5, 0, Math.PI * 2);
             ctx.fill();
           }
-          ctx.fillStyle = 'rgba(0,0,0,0.55)';
-          ctx.fillRect(p.x - 16, p.y + TILE_H - 7, 32, 5);
-          ctx.fillStyle = '#4ade80';
-          ctx.fillRect(p.x - 16, p.y + TILE_H - 7, 32 * progress, 5);
         }
+
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(p.x + 16, p.y + 4 + Math.sin(t * 5) * 2, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        this.drawSpriteAt(ctx, 'field_empty', b.x, b.y, 1.08);
+        ctx.save();
+        ctx.fillStyle = progress < 0.45 ? '#86efac' : '#22c55e';
+        const count = progress < 0.45 ? 4 : 6;
+        for (let s = 0; s < count; s++) {
+          const sx = p.x - 14 + (s % 3) * 14;
+          const sy = p.y + 16 + Math.floor(s / 3) * 9;
+          ctx.beginPath();
+          ctx.arc(sx, sy, progress < 0.45 ? 3 : 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(0,0,0,0.55)';
+        ctx.fillRect(p.x - 16, p.y + TILE_H - 7, 32, 5);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(p.x - 16, p.y + TILE_H - 7, 32 * progress, 5);
         ctx.restore();
       }
       return;
@@ -887,7 +912,8 @@ export class Town25DRenderer {
         ? 1.55
         : 1.4;
 
-    this.drawSpriteAt(ctx, spriteKey, b.x, b.y, scale);
+    const drawY = b.defId === 'station' ? b.y - 0.85 : b.y;
+    this.drawSpriteAt(ctx, spriteKey, b.x, drawY, scale);
 
     // Differentiating icon badge for buildings sharing a base sprite
     if (

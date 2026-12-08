@@ -17,6 +17,10 @@ OBJECTS = [
     "helipad",
     "tree",
     "ship",
+    "field_empty",
+    "field_wheat",
+    "field_corn",
+    "train",
 ]
 
 

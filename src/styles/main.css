@@ -397,9 +397,28 @@ body,
   box-shadow: 0 1px 0 #b45309;
 }
 
+.g-ico {
+  width: 20px;
+  height: 20px;
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.dock-btn .g-ico {
+  width: 24px;
+  height: 24px;
+}
+
+.hud-chip strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .dock-btn span {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .dock-btn .badge {
