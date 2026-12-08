@@ -1,12 +1,12 @@
 import { audio } from '../../../shared/audio';
 
 const TILE_TYPES = [
-  { id: 'wheat', icon: '🌾', bg: '#fef08a' },
-  { id: 'berry', icon: '🍓', bg: '#fecaca' },
-  { id: 'corn', icon: '🌽', bg: '#fde047' },
-  { id: 'milk', icon: '🥛', bg: '#e0f2fe' },
-  { id: 'bread', icon: '🍞', bg: '#fed7aa' },
-  { id: 'gem', icon: '💎', bg: '#ddd6fe' },
+  { id: 'wheat', icon: '🌾', bg: 'linear-gradient(145deg, #fef08a, #eab308)' },
+  { id: 'berry', icon: '🍓', bg: 'linear-gradient(145deg, #fecaca, #ef4444)' },
+  { id: 'corn', icon: '🌽', bg: 'linear-gradient(145deg, #fde047, #ca8a04)' },
+  { id: 'milk', icon: '🥛', bg: 'linear-gradient(145deg, #e0f2fe, #38bdf8)' },
+  { id: 'bread', icon: '🍞', bg: 'linear-gradient(145deg, #fed7aa, #ea580c)' },
+  { id: 'gem', icon: '💎', bg: 'linear-gradient(145deg, #ddd6fe, #8b5cf6)' },
 ];
 
 type SpecialKind = 'none' | 'rocket' | 'bomb';

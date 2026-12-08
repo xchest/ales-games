@@ -60,6 +60,13 @@ export interface TrainState {
   tripsCompleted: number;
 }
 
+export interface CargoShipState {
+  status: 'docked' | 'sailing';
+  crates: TrainCrate[];
+  returnAt: number | null;
+  tripsCompleted: number;
+}
+
 export interface ExpansionZone {
   id: string;
   label: string;
@@ -100,6 +107,7 @@ export interface MarketOffer {
 
 export interface TownshipState {
   version: number;
+  mapVersion?: number;
   townName: string;
   level: number;
   xp: number;
@@ -112,6 +120,7 @@ export interface TownshipState {
   orders: HelicopterOrder[];
   heliFlightUntil: number | null;
   train: TrainState;
+  ship: CargoShipState;
   expansions: ExpansionZone[];
   lastBonusChestAt: number | null;
   match3Level: number;

@@ -233,6 +233,13 @@ body,
   cursor: grab;
 }
 
+.ts-overlay-canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
 .ts-canvas:active {
   cursor: grabbing;
 }

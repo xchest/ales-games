@@ -23,7 +23,7 @@ import type {
   TrainCrate,
 } from './types';
 
-export const MAP_SIZE = 20;
+export const MAP_SIZE = 32;
 export const TOWNSHIP_SAVE_KEY = 'ales_games_township_v1';
 export const TOWNSHIP_SAVE_VERSION = 1;
 
@@ -47,11 +47,11 @@ function nextUid(prefix: string): string {
 }
 
 export function isWaterTile(x: number, _y: number): boolean {
-  return x >= 18;
+  return x >= 26;
 }
 
 export function isRailTile(x: number, y: number): boolean {
-  return y === 1 && x < 18;
+  return y === 7 && x < 26;
 }
 
 export function getBarnUsed(state: TownshipState): number {
@@ -78,8 +78,8 @@ export function getBarnUpgradeCost(upgradeLevel: number): { nail: number; hammer
 export function isTileUnlocked(state: TownshipState, x: number, y: number): boolean {
   if (x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE) return false;
   if (isWaterTile(x, y)) return false;
-  // Railway + station strip on y=0..2, x=2..14 is part of town infrastructure
-  if (x >= 3 && x <= 14 && y >= 2 && y <= 14) return true;
+  // Starter valley: x=9..20, y=8..20
+  if (x >= 9 && x <= 20 && y >= 8 && y <= 20) return true;
   for (const zone of state.expansions) {
     if (zone.unlocked && x >= zone.x1 && x <= zone.x2 && y >= zone.y1 && y <= zone.y2) {
       return true;
@@ -235,7 +235,59 @@ function generateMarketOffers(level: number, rng = Math.random): MarketOffer[] {
   return offers;
 }
 
+function createDefaultExpansions(): ExpansionZone[] {
+  return [
+    { id: 'west_near', label: 'Západní louka', x1: 5, y1: 8, x2: 8, y2: 20, costCoins: 180, unlocked: false },
+    { id: 'east_near', label: 'Říční promenáda', x1: 21, y1: 8, x2: 25, y2: 20, costCoins: 240, unlocked: false },
+    { id: 'south_w1', label: 'Jihozápadní pole', x1: 9, y1: 21, x2: 14, y2: 25, costCoins: 320, unlocked: false },
+    { id: 'south_e1', label: 'Jihovýchodní háj', x1: 15, y1: 21, x2: 20, y2: 25, costCoins: 420, unlocked: false },
+    { id: 'north_w', label: 'Severní údolí', x1: 5, y1: 0, x2: 14, y2: 6, costCoins: 560, unlocked: false },
+    { id: 'north_e', label: 'Severní břeh', x1: 15, y1: 0, x2: 25, y2: 6, costCoins: 720, unlocked: false },
+    { id: 'far_west', label: 'Západní pahorkatina', x1: 0, y1: 8, x2: 4, y2: 20, costCoins: 900, unlocked: false },
+    { id: 'far_east_s', label: 'Přístavní zátoka', x1: 21, y1: 21, x2: 25, y2: 31, costCoins: 1150, unlocked: false },
+    { id: 'deep_south_w', label: 'Jižní planina', x1: 0, y1: 21, x2: 8, y2: 31, costCoins: 1450, unlocked: false },
+    { id: 'deep_south_e', label: 'Královský park', x1: 9, y1: 26, x2: 20, y2: 31, costCoins: 1800, unlocked: false },
+  ];
+}
+
+function generateShipCrates(level: number, rng = Math.random): TrainCrate[] {
+  const pool = Object.values(ITEMS).filter(
+    (it) =>
+      it.unlockLevel <= level &&
+      (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
+  );
+  const crates: TrainCrate[] = [];
+  for (let i = 0; i < 3; i++) {
+    const pick = pool[Math.floor(rng() * pool.length)] ?? ITEMS.wheat;
+    const amount = pick.category === 'crop' ? 5 : 2;
+    crates.push({ itemId: pick.id, amount, filled: false });
+  }
+  return crates;
+}
+
 export function ensureTownshipDefaults(state: TownshipState, now = Date.now()): TownshipState {
+  // Migrate v1 20x20 map coordinates to 32x32 centered valley
+  if (state.mapVersion !== 2) {
+    const station = state.buildings?.find((b) => b.defId === 'station');
+    if (station && station.y < 6) {
+      for (const b of state.buildings) {
+        b.x += 6;
+        b.y += 6;
+      }
+    }
+    state.expansions = createDefaultExpansions();
+    state.mapVersion = 2;
+  }
+
+  if (!state.ship) {
+    state.ship = {
+      status: 'docked',
+      crates: generateShipCrates(state.level || 1),
+      returnAt: null,
+      tripsCompleted: 0,
+    };
+  }
+
   if (typeof state.match3Level !== 'number') state.match3Level = 1;
   if (typeof state.runnerStage !== 'number') state.runnerStage = 1;
   if (!state.factoryLevels) state.factoryLevels = {};
@@ -274,36 +326,31 @@ export function ensureTownshipDefaults(state: TownshipState, now = Date.now()): 
 }
 
 export function createInitialTownshipState(now = Date.now()): TownshipState {
-  const expansions: ExpansionZone[] = [
-    { id: 'west', label: 'Západní louka', x1: 0, y1: 2, x2: 2, y2: 14, costCoins: 180, unlocked: false },
-    { id: 'east', label: 'Říční břeh', x1: 15, y1: 2, x2: 17, y2: 14, costCoins: 220, unlocked: false },
-    { id: 'south_w', label: 'Jihozápadní pole', x1: 0, y1: 15, x2: 8, y2: 19, costCoins: 300, unlocked: false },
-    { id: 'south_e', label: 'Jihovýchodní háj', x1: 9, y1: 15, x2: 17, y2: 19, costCoins: 350, unlocked: false },
-  ];
+  const expansions = createDefaultExpansions();
 
   const buildings: PlacedBuilding[] = [
-    { uid: 'b_station', defId: 'station', x: 7, y: 2 },
-    { uid: 'b_barn', defId: 'barn', x: 5, y: 4 },
-    { uid: 'b_helipad', defId: 'helipad', x: 11, y: 4 },
+    { uid: 'b_station', defId: 'station', x: 13, y: 8 },
+    { uid: 'b_barn', defId: 'barn', x: 11, y: 10 },
+    { uid: 'b_helipad', defId: 'helipad', x: 17, y: 10 },
     {
       uid: 'b_feed',
       defId: 'feed_mill',
-      x: 5,
-      y: 6,
+      x: 11,
+      y: 12,
       factory: { queue: [], finished: [], maxSlots: 3 },
     },
     {
       uid: 'b_bakery',
       defId: 'bakery',
-      x: 7,
-      y: 6,
+      x: 13,
+      y: 12,
       factory: { queue: [], finished: [], maxSlots: 3 },
     },
     {
       uid: 'b_cowshed',
       defId: 'cowshed',
-      x: 5,
-      y: 8,
+      x: 11,
+      y: 14,
       animalFarm: {
         slots: [
           { state: 'ready', readyAt: now },
@@ -312,25 +359,25 @@ export function createInitialTownshipState(now = Date.now()): TownshipState {
         ],
       },
     },
-    { uid: 'b_cottage1', defId: 'cottage', x: 11, y: 6 },
-    { uid: 'b_cottage2', defId: 'cottage', x: 12, y: 6 },
+    { uid: 'b_cottage1', defId: 'cottage', x: 17, y: 12 },
+    { uid: 'b_cottage2', defId: 'cottage', x: 18, y: 12 },
     // Roads
-    { uid: 'b_road1', defId: 'road', x: 8, y: 4 },
-    { uid: 'b_road2', defId: 'road', x: 8, y: 5 },
-    { uid: 'b_road3', defId: 'road', x: 8, y: 6 },
-    { uid: 'b_road4', defId: 'road', x: 9, y: 6 },
-    { uid: 'b_road5', defId: 'road', x: 10, y: 6 },
+    { uid: 'b_road1', defId: 'road', x: 14, y: 10 },
+    { uid: 'b_road2', defId: 'road', x: 14, y: 11 },
+    { uid: 'b_road3', defId: 'road', x: 14, y: 12 },
+    { uid: 'b_road4', defId: 'road', x: 15, y: 12 },
+    { uid: 'b_road5', defId: 'road', x: 16, y: 12 },
     // Trees
-    { uid: 'b_tree1', defId: 'tree', x: 13, y: 4 },
-    { uid: 'b_tree2', defId: 'tree', x: 13, y: 9 },
-    { uid: 'b_tree3', defId: 'tree', x: 4, y: 11 },
+    { uid: 'b_tree1', defId: 'tree', x: 19, y: 10 },
+    { uid: 'b_tree2', defId: 'tree', x: 19, y: 15 },
+    { uid: 'b_tree3', defId: 'tree', x: 10, y: 17 },
     // 6 initial fields (3 ripe wheat, 3 empty)
-    { uid: 'b_field1', defId: 'field', x: 8, y: 9, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
-    { uid: 'b_field2', defId: 'field', x: 9, y: 9, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
-    { uid: 'b_field3', defId: 'field', x: 10, y: 9, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
-    { uid: 'b_field4', defId: 'field', x: 8, y: 10, field: { cropId: null, plantedAt: null, readyAt: null } },
-    { uid: 'b_field5', defId: 'field', x: 9, y: 10, field: { cropId: null, plantedAt: null, readyAt: null } },
-    { uid: 'b_field6', defId: 'field', x: 10, y: 10, field: { cropId: null, plantedAt: null, readyAt: null } },
+    { uid: 'b_field1', defId: 'field', x: 14, y: 15, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
+    { uid: 'b_field2', defId: 'field', x: 15, y: 15, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
+    { uid: 'b_field3', defId: 'field', x: 16, y: 15, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
+    { uid: 'b_field4', defId: 'field', x: 14, y: 16, field: { cropId: null, plantedAt: null, readyAt: null } },
+    { uid: 'b_field5', defId: 'field', x: 15, y: 16, field: { cropId: null, plantedAt: null, readyAt: null } },
+    { uid: 'b_field6', defId: 'field', x: 16, y: 16, field: { cropId: null, plantedAt: null, readyAt: null } },
   ];
 
   const orders: HelicopterOrder[] = Array.from({ length: 6 }, (_, i) => generateOrder(1, i));
@@ -347,6 +394,7 @@ export function createInitialTownshipState(now = Date.now()): TownshipState {
 
   return {
     version: TOWNSHIP_SAVE_VERSION,
+    mapVersion: 2,
     townName: 'Alešov',
     level: 1,
     xp: 0,
@@ -369,6 +417,16 @@ export function createInitialTownshipState(now = Date.now()): TownshipState {
         { itemId: 'wheat', amount: 3, filled: false },
         { itemId: 'corn', amount: 2, filled: false },
         { itemId: 'bread', amount: 1, filled: false },
+      ],
+      returnAt: null,
+      tripsCompleted: 0,
+    },
+    ship: {
+      status: 'docked',
+      crates: [
+        { itemId: 'wheat', amount: 5, filled: false },
+        { itemId: 'corn', amount: 4, filled: false },
+        { itemId: 'milk', amount: 2, filled: false },
       ],
       returnAt: null,
       tripsCompleted: 0,
@@ -449,6 +507,13 @@ export function tickTownship(state: TownshipState, now = Date.now(), rng = Math.
     state.train.status = 'arrived';
     state.train.returnAt = null;
     state.train.crates = generateTrainCrates(state.level, rng);
+  }
+
+  // Update cargo ship arrival
+  if (state.ship.status === 'sailing' && state.ship.returnAt !== null && state.ship.returnAt <= now) {
+    state.ship.status = 'docked';
+    state.ship.returnAt = null;
+    state.ship.crates = generateShipCrates(state.level, rng);
   }
 
   // Refresh city market every 3 minutes
@@ -1005,4 +1070,58 @@ export function recordRunnerWin(state: TownshipState, now = Date.now(), rng = Ma
     leveledUp,
     rewardSummary: `⚔️ Vlna ${stage} dobyta! +${rewardCoins} 🪙 +${rewardTcash} 💵 ${matIcons.join(' ')} +${stars} ⭐`,
   };
+}
+
+export function fillShipCrate(state: TownshipState, crateIndex: number): ActionResult {
+  ensureTownshipDefaults(state);
+  if (state.ship.status !== 'docked') return { ok: false, message: 'Loď je právě na moři.' };
+  const crate = state.ship.crates[crateIndex];
+  if (!crate || crate.filled) return { ok: false, message: 'Bedna je už naložená.' };
+  if (!removeInventory(state, { [crate.itemId]: crate.amount })) {
+    return { ok: false, message: 'Chybí zboží ve stodole.' };
+  }
+  crate.filled = true;
+  const xpGain = 10 + state.level * 2;
+  const leveledUp = grantXp(state, xpGain);
+  return { ok: true, leveledUp, rewardSummary: `+${xpGain} XP` };
+}
+
+export function sendShip(state: TownshipState, now = Date.now(), rng = Math.random): ActionResult {
+  ensureTownshipDefaults(state, now);
+  if (state.ship.status !== 'docked') return { ok: false, message: 'Loď už vyplula.' };
+  if (!state.ship.crates.every((c) => c.filled)) {
+    return { ok: false, message: 'Nejdřív nalož všechny 3 lodní bedny.' };
+  }
+
+  const coins = 120 + state.level * 30;
+  const tcash = 3;
+  const mats: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const matId = TRAIN_MATERIAL_POOL[Math.floor(rng() * TRAIN_MATERIAL_POOL.length)];
+    state.inventory[matId] = (state.inventory[matId] || 0) + 1;
+    mats.push(ITEMS[matId].icon);
+  }
+
+  state.coins += coins;
+  state.tcash += tcash;
+  state.ship.status = 'sailing';
+  state.ship.returnAt = now + 180_000;
+  state.ship.tripsCompleted += 1;
+  addEventStars(state, 25);
+
+  return {
+    ok: true,
+    rewardSummary: `🚢 Loď vyplula! +${coins} 🪙 +${tcash} 💵 ${mats.join(' ')} +25 ⭐`,
+  };
+}
+
+export function speedUpShip(state: TownshipState, now = Date.now(), rng = Math.random): ActionResult {
+  ensureTownshipDefaults(state, now);
+  if (state.ship.status !== 'sailing') return { ok: false, message: 'Loď je už v přístavu.' };
+  if (state.tcash < 2) return { ok: false, message: 'Potřebuješ 2 💵.' };
+  state.tcash -= 2;
+  state.ship.status = 'docked';
+  state.ship.returnAt = null;
+  state.ship.crates = generateShipCrates(state.level, rng);
+  return { ok: true, rewardSummary: '🚢 Loď připlula!' };
 }

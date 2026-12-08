@@ -306,56 +306,98 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   }
 
   function draw(): void {
-    // Road backdrop
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(0, 0, W, H);
+    // Sky horizon + 3D perspective receding road
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, 70);
+    skyGrad.addColorStop(0, '#0284c7');
+    skyGrad.addColorStop(1, '#bae6fd');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, 70);
+
+    // Grass sides
     ctx.fillStyle = '#15803d';
-    ctx.fillRect(0, 0, LANE_LEFT, H);
-    ctx.fillRect(LANE_RIGHT, 0, W - LANE_RIGHT, H);
+    ctx.fillRect(0, 50, W, H - 50);
+
+    // Perspective road trapezoid
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - 76, 50);
+    ctx.lineTo(W / 2 + 76, 50);
+    ctx.lineTo(LANE_RIGHT + 14, H);
+    ctx.lineTo(LANE_LEFT - 14, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Road curb lines
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - 76, 50);
+    ctx.lineTo(LANE_LEFT - 14, H);
+    ctx.moveTo(W / 2 + 76, 50);
+    ctx.lineTo(LANE_RIGHT + 14, H);
+    ctx.stroke();
 
     // Scrolling lane dashes
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
     ctx.lineWidth = 3;
     ctx.setLineDash([18, 18]);
     ctx.lineDashOffset = -distance;
     ctx.beginPath();
-    ctx.moveTo(W / 2, 0);
+    ctx.moveTo(W / 2, 50);
     ctx.lineTo(W / 2, H);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Gates
+    // Gates (glowing glass panels)
     for (const g of gates) {
-      if (g.hit || g.y < -40 || g.y > H + 40) continue;
+      if (g.hit || g.y < 36 || g.y > H + 40) continue;
       const gx = g.side === 'left' ? LANE_LEFT + 6 : W / 2 + 4;
       const gw = W / 2 - LANE_LEFT - 10;
       const isGood = g.op === 'add' || g.op === 'mul';
-      ctx.fillStyle = isGood ? 'rgba(37, 99, 235, 0.72)' : 'rgba(220, 38, 38, 0.72)';
+      const grad = ctx.createLinearGradient(gx, g.y - 20, gx, g.y + 20);
+      grad.addColorStop(0, isGood ? 'rgba(59, 130, 246, 0.85)' : 'rgba(239, 68, 68, 0.85)');
+      grad.addColorStop(1, isGood ? 'rgba(29, 78, 216, 0.65)' : 'rgba(153, 27, 27, 0.65)');
+      ctx.fillStyle = grad;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(gx, g.y - 18, gw, 36, 8);
+      ctx.roundRect(gx, g.y - 20, gw, 40, 10);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 17px system-ui, sans-serif';
+      ctx.font = 'bold 18px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(formatGate(g), gx + gw / 2, g.y);
     }
 
-    // Enemies
+    // Enemies with HP bar & soldier helmets
     for (const en of enemies) {
-      if (en.y < -50 || en.y > H + 50) continue;
-      const r = en.isBoss ? 28 : 18;
-      ctx.fillStyle = en.isBoss ? '#991b1b' : '#ef4444';
+      if (en.y < 30 || en.y > H + 50) continue;
+      const r = en.isBoss ? 30 : 18;
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(en.x, en.y + r * 0.75, r * 0.9, r * 0.35, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = en.isBoss ? '#7f1d1d' : '#dc2626';
       ctx.beginPath();
       ctx.arc(en.x, en.y, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#fecaca';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
+
+      // Boss HP bar
+      if (en.isBoss) {
+        const bw = 72;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(en.x - bw / 2, en.y - r - 14, bw, 7);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(en.x - bw / 2, en.y - r - 14, bw * Math.max(0, en.hp / en.maxHp), 7);
+      }
 
       ctx.fillStyle = '#ffffff';
       ctx.font = `bold ${en.isBoss ? 14 : 12}px sans-serif`;
@@ -364,52 +406,70 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       ctx.fillText(`${en.isBoss ? '👹 ' : ''}${en.hp}`, en.x, en.y);
     }
 
-    // Bullets
-    ctx.fillStyle = '#fde047';
+    // Bullets with glow trail
     for (const b of bullets) {
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
+      ctx.fillRect(b.x - 2, b.y, 4, 12);
+      ctx.fillStyle = '#fef08a';
       ctx.beginPath();
       ctx.arc(b.x, b.y, 3.5, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Blue Squad
+    // Blue Squad soldiers (helmet + torso + rifle)
     const drawCount = Math.min(18, Math.max(0, squad));
     for (let i = 0; i < drawCount; i++) {
       const row = Math.floor(i / 5);
       const col = (i % 5) - 2;
-      const sx = playerX + col * 11;
-      const sy = H - 62 + row * 11;
-      ctx.fillStyle = '#3b82f6';
+      const sx = playerX + col * 12;
+      const sy = H - 62 + row * 12;
+      // Torso
+      ctx.fillStyle = '#2563eb';
       ctx.beginPath();
-      ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 5.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#dbeafe';
-      ctx.lineWidth = 1.2;
+      // Helmet
+      ctx.fillStyle = '#93c5fd';
+      ctx.beginPath();
+      ctx.arc(sx, sy - 2, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      // Rifle
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(sx + 3, sy);
+      ctx.lineTo(sx + 3, sy - 8);
       ctx.stroke();
     }
 
     // Squad count badge
     ctx.fillStyle = '#1e3a8a';
     ctx.beginPath();
-    ctx.roundRect(playerX - 22, H - 92, 44, 20, 10);
+    ctx.roundRect(playerX - 24, H - 94, 48, 22, 11);
     ctx.fill();
+    ctx.strokeStyle = '#93c5fd';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 12px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`👥 ${squad}`, playerX, H - 82);
+    ctx.fillText(`👥 ${squad}`, playerX, H - 83);
 
     // Progress bar at top
     const pct = Math.min(1, distance / totalDistance);
     ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fillRect(40, 10, W - 80, 8);
+    ctx.fillRect(40, 12, W - 80, 9);
     ctx.fillStyle = '#4ade80';
-    ctx.fillRect(40, 10, (W - 80) * pct, 8);
+    ctx.fillRect(40, 12, (W - 80) * pct, 9);
 
     if (popupTimer > 0 && popupText) {
       ctx.fillStyle = '#fef08a';
-      ctx.font = 'bold 16px sans-serif';
+      ctx.font = 'bold 17px sans-serif';
       ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(popupText, W / 2, H / 2);
       ctx.fillText(popupText, W / 2, H / 2);
     }
   }

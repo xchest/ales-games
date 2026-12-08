@@ -28,7 +28,7 @@ import {
 import { WEEKLY_THEMES } from '../data/events';
 import { openGateRunnerModal } from '../minigames/GateRunnerModal';
 import { openMatch3Modal } from '../minigames/Match3Modal';
-import { IsoRenderer } from '../render/isoRenderer';
+import { Town3DRenderer } from '../render/Town3DRenderer';
 import {
   buyBuilding,
   buyMarketOffer,
@@ -43,6 +43,7 @@ import {
   createInitialTownshipState,
   ensureTownshipDefaults,
   feedAnimal,
+  fillShipCrate,
   fillTrainCrate,
   fulfillOrder,
   getBarnUpgradeCost,
@@ -60,8 +61,10 @@ import {
   refreshMarketEarly,
   removeBuilding,
   sellItem,
+  sendShip,
   sendTrain,
   speedUpFactory,
+  speedUpShip,
   speedUpTrain,
   tickTownship,
   TOWNSHIP_SAVE_KEY,
@@ -81,6 +84,7 @@ type ActiveModal =
   | { type: 'animal'; uid: string }
   | { type: 'helipad' }
   | { type: 'train' }
+  | { type: 'ship' }
   | { type: 'barn' }
   | { type: 'events' }
   | { type: 'market' }
@@ -93,7 +97,7 @@ type ActiveModal =
 export class TownshipApp {
   private root: HTMLElement;
   private state: TownshipState;
-  private renderer!: IsoRenderer;
+  private renderer!: Town3DRenderer;
   private rafId = 0;
   private tickInterval = 0;
   private onBackToHub: () => void;
@@ -207,6 +211,7 @@ export class TownshipApp {
           <button class="dock-btn" data-act="runner">⚔️<span>Vojáci</span></button>
           <button class="dock-btn" data-act="helipad">🚁<span>Vrtulník</span><em class="badge hidden" id="badge-heli">0</em></button>
           <button class="dock-btn" data-act="train">🚂<span>Vlak</span><em class="badge hidden" id="badge-train">!</em></button>
+          <button class="dock-btn" data-act="ship">🚢<span>Loď</span></button>
           <button class="dock-btn" data-act="barn">🏚️<span>Stodola</span></button>
           <button class="dock-btn" data-act="events">🏆<span>Eventy</span><em class="badge hidden" id="badge-events">!</em></button>
           <button class="dock-btn" data-act="market">🛒<span>Trh</span></button>
@@ -223,7 +228,7 @@ export class TownshipApp {
     this.toastEl = this.root.querySelector('#ts-toast')!;
 
     const canvas = this.root.querySelector<HTMLCanvasElement>('#ts-canvas')!;
-    this.renderer = new IsoRenderer(canvas, {
+    this.renderer = new Town3DRenderer(canvas, {
       onTileTap: (x, y) => this.handleTileTap(x, y),
       onTileDrag: (x, y) => this.handleTileDrag(x, y),
       onHoverTile: (x, y) => {
@@ -269,6 +274,9 @@ export class TownshipApp {
       } else if (act === 'train') {
         this.clearModes();
         this.openModal({ type: 'train' });
+      } else if (act === 'ship') {
+        this.clearModes();
+        this.openModal({ type: 'ship' });
       } else if (act === 'barn') {
         this.clearModes();
         this.openModal({ type: 'barn' });
@@ -547,6 +555,7 @@ export class TownshipApp {
         <div class="hud-chip">🪙 ${this.state.coins}</div>
         <div class="hud-chip">💵 ${this.state.tcash}</div>
         <div class="hud-chip">🏚️ ${barnUsed}/${this.state.barnCapacity}</div>
+        <button class="hud-chip hud-btn" id="btn-rot" title="Otočit 3D kameru o 90°">🔄</button>
         <button class="hud-chip hud-btn" id="btn-save" title="Uložení / Přenos PC↔Mobil">💾</button>
         <button class="hud-chip hud-btn" id="btn-mute" title="Zvuk">${audio.isMuted() ? '🔇' : '🔊'}</button>
       </div>
@@ -555,6 +564,10 @@ export class TownshipApp {
     this.hudEl.querySelector('#btn-hub')?.addEventListener('click', () => {
       this.saveState();
       this.onBackToHub();
+    });
+    this.hudEl.querySelector('#btn-rot')?.addEventListener('click', () => {
+      audio.playPop();
+      this.renderer.rotateCamera();
     });
     this.hudEl.querySelector('#btn-save')?.addEventListener('click', () => {
       audio.playPop();
@@ -645,6 +658,8 @@ export class TownshipApp {
       this.renderHelipadModal();
     } else if (this.modal.type === 'train') {
       this.renderTrainModal();
+    } else if (this.modal.type === 'ship') {
+      this.renderShipModal();
     } else if (this.modal.type === 'barn') {
       this.renderBarnModal();
     } else if (this.modal.type === 'events') {
@@ -1075,6 +1090,75 @@ export class TownshipApp {
     this.modalEl.querySelectorAll<HTMLButtonElement>('[data-crate]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.handleActionResult(fillTrainCrate(this.state, Number(btn.dataset.crate)), () => audio.playPop());
+        this.renderModal();
+      });
+    });
+  }
+
+  private renderShipModal(): void {
+    const now = Date.now();
+    const sh = this.state.ship;
+    const allFilled = sh.crates.every((c) => c.filled);
+
+    this.modalEl.innerHTML = `
+      <div class="ts-modal">
+        <div class="modal-head">
+          <h3>🚢 Nákladní loď (Přístav)</h3>
+          <button class="modal-close" id="m-close">✕</button>
+        </div>
+        ${
+          sh.status === 'sailing' && sh.returnAt
+            ? `
+              <p class="modal-info">Loď je na moři a brzy připluje s novou objednávkou.</p>
+              <div class="train-travel">
+                <div>⏳ Návrat za <strong>${Math.max(0, Math.ceil((sh.returnAt - now) / 1000))} s</strong></div>
+                <button class="btn-primary" id="btn-ship-speed">⚡ Přivolat hned (2 💵)</button>
+              </div>
+            `
+            : `
+              <p class="modal-info">Nalož lodní bedny pro velkou odměnu mincí, T-Cash a 2× vzácný materiál!</p>
+              <div class="crates-grid">
+                ${sh.crates
+                  .map((c, idx) => {
+                    const it = ITEMS[c.itemId];
+                    const have = this.state.inventory[c.itemId] || 0;
+                    return `
+                      <div class="crate-card ${c.filled ? 'filled' : ''}">
+                        <div class="crate-ico">${it?.icon ?? c.itemId}</div>
+                        <div><strong>${it?.name ?? c.itemId}</strong></div>
+                        <div class="${have >= c.amount || c.filled ? 'ing-ok' : 'ing-miss'}">
+                          ${c.filled ? '✅ Naloženo' : `${have}/${c.amount}`}
+                        </div>
+                        ${
+                          c.filled
+                            ? ''
+                            : `<button class="btn-primary btn-sm" data-scrate="${idx}" ${have >= c.amount ? '' : 'disabled'}>Naložit</button>`
+                        }
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+              <div class="modal-actions-row">
+                <button class="btn-primary" id="btn-ship-send" ${allFilled ? '' : 'disabled'}>Vypravit loď 🚢</button>
+              </div>
+            `
+        }
+      </div>
+    `;
+
+    this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.querySelector('#btn-ship-speed')?.addEventListener('click', () => {
+      this.handleActionResult(speedUpShip(this.state), () => audio.playChime());
+      this.renderModal();
+    });
+    this.modalEl.querySelector('#btn-ship-send')?.addEventListener('click', () => {
+      this.handleActionResult(sendShip(this.state), () => audio.playLevelUp());
+      this.renderModal();
+    });
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-scrate]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.handleActionResult(fillShipCrate(this.state, Number(btn.dataset.scrate)), () => audio.playPop());
         this.renderModal();
       });
     });

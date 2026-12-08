@@ -82,16 +82,21 @@ export const ITEMS: Record<string, ItemDef> = {
   sugarcane: { id: 'sugarcane', name: 'Cukrová třtina', icon: '🎋', category: 'crop', sellPrice: 12, xpOnCollect: 8, unlockLevel: 3 },
   cotton: { id: 'cotton', name: 'Bavlna', icon: '☁️', category: 'crop', sellPrice: 16, xpOnCollect: 10, unlockLevel: 4 },
   strawberry: { id: 'strawberry', name: 'Jahody', icon: '🍓', category: 'crop', sellPrice: 22, xpOnCollect: 14, unlockLevel: 5 },
+  tomato: { id: 'tomato', name: 'Rajčata', icon: '🍅', category: 'crop', sellPrice: 26, xpOnCollect: 16, unlockLevel: 5 },
+  potato: { id: 'potato', name: 'Brambory', icon: '🥔', category: 'crop', sellPrice: 30, xpOnCollect: 18, unlockLevel: 6 },
+  cacao: { id: 'cacao', name: 'Kakao', icon: '🫘', category: 'crop', sellPrice: 36, xpOnCollect: 22, unlockLevel: 7 },
 
   // Animal products
   milk: { id: 'milk', name: 'Mléko', icon: '🥛', category: 'animal', sellPrice: 14, xpOnCollect: 8, unlockLevel: 1 },
   egg: { id: 'egg', name: 'Vejce', icon: '🥚', category: 'animal', sellPrice: 12, xpOnCollect: 7, unlockLevel: 2 },
   wool: { id: 'wool', name: 'Vlna', icon: '🧶', category: 'animal', sellPrice: 18, xpOnCollect: 11, unlockLevel: 4 },
+  honey: { id: 'honey', name: 'Med', icon: '🍯', category: 'animal', sellPrice: 28, xpOnCollect: 16, unlockLevel: 6 },
 
   // Feed Mill
   cow_feed: { id: 'cow_feed', name: 'Krmivo pro krávy', icon: '🐄', category: 'product', sellPrice: 6, xpOnCollect: 4, unlockLevel: 1 },
   chicken_feed: { id: 'chicken_feed', name: 'Krmivo pro slepice', icon: '🐔', category: 'product', sellPrice: 6, xpOnCollect: 4, unlockLevel: 2 },
   sheep_feed: { id: 'sheep_feed', name: 'Krmivo pro ovce', icon: '🐑', category: 'product', sellPrice: 8, xpOnCollect: 5, unlockLevel: 4 },
+  bee_feed: { id: 'bee_feed', name: 'Nektar pro včely', icon: '🐝', category: 'product', sellPrice: 10, xpOnCollect: 6, unlockLevel: 6 },
 
   // Bakery
   bread: { id: 'bread', name: 'Chléb', icon: '🍞', category: 'product', sellPrice: 18, xpOnCollect: 10, unlockLevel: 1 },
@@ -113,6 +118,16 @@ export const ITEMS: Record<string, ItemDef> = {
   yarn: { id: 'yarn', name: 'Příze', icon: '🪢', category: 'product', sellPrice: 36, xpOnCollect: 18, unlockLevel: 5 },
   sweater: { id: 'sweater', name: 'Svetr', icon: '🧥', category: 'product', sellPrice: 58, xpOnCollect: 28, unlockLevel: 6 },
 
+  // Pizzeria
+  pizza: { id: 'pizza', name: 'Pizza', icon: '🍕', category: 'product', sellPrice: 64, xpOnCollect: 30, unlockLevel: 5 },
+  calzone: { id: 'calzone', name: 'Calzone', icon: '🥟', category: 'product', sellPrice: 72, xpOnCollect: 34, unlockLevel: 6 },
+  focaccia: { id: 'focaccia', name: 'Focaccia', icon: '🫓', category: 'product', sellPrice: 52, xpOnCollect: 24, unlockLevel: 5 },
+
+  // Chocolatier
+  chocolate: { id: 'chocolate', name: 'Čokoláda', icon: '🍫', category: 'product', sellPrice: 68, xpOnCollect: 32, unlockLevel: 7 },
+  praline: { id: 'praline', name: 'Pralinky', icon: '🍬', category: 'product', sellPrice: 86, xpOnCollect: 40, unlockLevel: 8 },
+  hot_cocoa: { id: 'hot_cocoa', name: 'Horké kakao', icon: '☕', category: 'product', sellPrice: 74, xpOnCollect: 35, unlockLevel: 7 },
+
   // Train rare materials
   glass: { id: 'glass', name: 'Sklo', icon: '🪟', category: 'material', sellPrice: 25, xpOnCollect: 0, unlockLevel: 1 },
   brick: { id: 'brick', name: 'Cihla', icon: '🧱', category: 'material', sellPrice: 25, xpOnCollect: 0, unlockLevel: 1 },
@@ -131,6 +146,9 @@ export const CROPS: CropDef[] = [
   { id: 'sugarcane', name: 'Třtina', icon: '🎋', growTimeSec: 60, plantCost: 6, harvestAmount: 2, unlockLevel: 3, color: '#84cc16' },
   { id: 'cotton', name: 'Bavlna', icon: '☁️', growTimeSec: 90, plantCost: 8, harvestAmount: 2, unlockLevel: 4, color: '#f8fafc' },
   { id: 'strawberry', name: 'Jahody', icon: '🍓', growTimeSec: 120, plantCost: 12, harvestAmount: 2, unlockLevel: 5, color: '#ef4444' },
+  { id: 'tomato', name: 'Rajčata', icon: '🍅', growTimeSec: 150, plantCost: 14, harvestAmount: 2, unlockLevel: 5, color: '#dc2626' },
+  { id: 'potato', name: 'Brambory', icon: '🥔', growTimeSec: 180, plantCost: 16, harvestAmount: 2, unlockLevel: 6, color: '#a16207' },
+  { id: 'cacao', name: 'Kakao', icon: '🫘', growTimeSec: 240, plantCost: 20, harvestAmount: 2, unlockLevel: 7, color: '#78350f' },
 ];
 
 export const RECIPES: RecipeDef[] = [
@@ -138,6 +156,7 @@ export const RECIPES: RecipeDef[] = [
   { id: 'cow_feed', outputItem: 'cow_feed', outputAmount: 2, factoryId: 'feed_mill', craftTimeSec: 12, ingredients: { wheat: 2, corn: 1 }, unlockLevel: 1 },
   { id: 'chicken_feed', outputItem: 'chicken_feed', outputAmount: 2, factoryId: 'feed_mill', craftTimeSec: 15, ingredients: { wheat: 1, carrot: 1 }, unlockLevel: 2 },
   { id: 'sheep_feed', outputItem: 'sheep_feed', outputAmount: 2, factoryId: 'feed_mill', craftTimeSec: 20, ingredients: { corn: 2, carrot: 1 }, unlockLevel: 4 },
+  { id: 'bee_feed', outputItem: 'bee_feed', outputAmount: 2, factoryId: 'feed_mill', craftTimeSec: 25, ingredients: { sugarcane: 1, strawberry: 1 }, unlockLevel: 6 },
 
   // Bakery
   { id: 'bread', outputItem: 'bread', outputAmount: 1, factoryId: 'bakery', craftTimeSec: 25, ingredients: { wheat: 2 }, unlockLevel: 1 },
@@ -158,12 +177,23 @@ export const RECIPES: RecipeDef[] = [
   { id: 'fabric', outputItem: 'fabric', outputAmount: 1, factoryId: 'textile', craftTimeSec: 35, ingredients: { cotton: 2 }, unlockLevel: 4 },
   { id: 'yarn', outputItem: 'yarn', outputAmount: 1, factoryId: 'textile', craftTimeSec: 45, ingredients: { wool: 2 }, unlockLevel: 5 },
   { id: 'sweater', outputItem: 'sweater', outputAmount: 1, factoryId: 'textile', craftTimeSec: 70, ingredients: { yarn: 1, fabric: 1 }, unlockLevel: 6 },
+
+  // Pizzeria
+  { id: 'focaccia', outputItem: 'focaccia', outputAmount: 1, factoryId: 'pizzeria', craftTimeSec: 45, ingredients: { wheat: 2, tomato: 1 }, unlockLevel: 5 },
+  { id: 'pizza', outputItem: 'pizza', outputAmount: 1, factoryId: 'pizzeria', craftTimeSec: 65, ingredients: { wheat: 2, tomato: 2, cheese: 1 }, unlockLevel: 5 },
+  { id: 'calzone', outputItem: 'calzone', outputAmount: 1, factoryId: 'pizzeria', craftTimeSec: 80, ingredients: { wheat: 2, tomato: 1, cheese: 1, potato: 1 }, unlockLevel: 6 },
+
+  // Chocolatier
+  { id: 'chocolate', outputItem: 'chocolate', outputAmount: 1, factoryId: 'chocolatier', craftTimeSec: 60, ingredients: { cacao: 2, sugar: 1, milk: 1 }, unlockLevel: 7 },
+  { id: 'hot_cocoa', outputItem: 'hot_cocoa', outputAmount: 1, factoryId: 'chocolatier', craftTimeSec: 70, ingredients: { cacao: 1, milk: 2, cream: 1 }, unlockLevel: 7 },
+  { id: 'praline', outputItem: 'praline', outputAmount: 1, factoryId: 'chocolatier', craftTimeSec: 90, ingredients: { chocolate: 1, honey: 1 }, unlockLevel: 8 },
 ];
 
 export const ANIMAL_FARMS: Record<string, AnimalFarmDef> = {
   cowshed: { id: 'cowshed', name: 'Kravín', icon: '🐄', feedItem: 'cow_feed', outputItem: 'milk', outputAmount: 2, cycleTimeSec: 45, cost: 60, unlockLevel: 1, popRequired: 5 },
   chicken_coop: { id: 'chicken_coop', name: 'Kurník', icon: '🐔', feedItem: 'chicken_feed', outputItem: 'egg', outputAmount: 2, cycleTimeSec: 35, cost: 110, unlockLevel: 2, popRequired: 10 },
   sheep_farm: { id: 'sheep_farm', name: 'Ovčín', icon: '🐑', feedItem: 'sheep_feed', outputItem: 'wool', outputAmount: 2, cycleTimeSec: 60, cost: 220, unlockLevel: 4, popRequired: 25 },
+  apiary: { id: 'apiary', name: 'Včelín', icon: '🐝', feedItem: 'bee_feed', outputItem: 'honey', outputAmount: 2, cycleTimeSec: 75, cost: 340, unlockLevel: 6, popRequired: 45 },
 };
 
 export const BUILDINGS: Record<string, BuildingDef> = {
@@ -296,6 +326,36 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     color: '#8b5cf6',
     accent: '#5b21b6',
   },
+  pizzeria: {
+    id: 'pizzeria',
+    name: 'Pizzerie',
+    icon: '🍕',
+    kind: 'factory',
+    costCoins: 420,
+    popRequired: 40,
+    unlockLevel: 5,
+    maxCount: 1,
+    removable: false,
+    movable: true,
+    description: 'Peče křupavou pizzu, calzone a focacciu.',
+    color: '#ef4444',
+    accent: '#991b1b',
+  },
+  chocolatier: {
+    id: 'chocolatier',
+    name: 'Čokoládovna',
+    icon: '🍫',
+    kind: 'factory',
+    costCoins: 580,
+    popRequired: 60,
+    unlockLevel: 7,
+    maxCount: 1,
+    removable: false,
+    movable: true,
+    description: 'Vyrábí čokoládu, pralinky a horké kakao.',
+    color: '#78350f',
+    accent: '#451a03',
+  },
   cowshed: {
     id: 'cowshed',
     name: 'Kravín',
@@ -341,6 +401,21 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     color: '#059669',
     accent: '#ecfdf5',
   },
+  apiary: {
+    id: 'apiary',
+    name: 'Včelín',
+    icon: '🐝',
+    kind: 'animal_farm',
+    costCoins: 340,
+    popRequired: 45,
+    unlockLevel: 6,
+    maxCount: 2,
+    removable: false,
+    movable: true,
+    description: 'Včely sbírají nektar a tvoří zlatý med.',
+    color: '#eab308',
+    accent: '#fef9c3',
+  },
   cottage: {
     id: 'cottage',
     name: 'Chaloupka',
@@ -379,12 +454,27 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     costCoins: 240,
     popProvided: 20,
     unlockLevel: 4,
-    maxCount: 4,
+    maxCount: 5,
     removable: true,
     movable: true,
     description: '+20 obyvatel do města.',
     color: '#6366f1',
     accent: '#3730a3',
+  },
+  apartment: {
+    id: 'apartment',
+    name: 'Bytový dům',
+    icon: '🏢',
+    kind: 'house',
+    costCoins: 420,
+    popProvided: 35,
+    unlockLevel: 6,
+    maxCount: 4,
+    removable: true,
+    movable: true,
+    description: '+35 obyvatel do města.',
+    color: '#0284c7',
+    accent: '#075985',
   },
   cafe: {
     id: 'cafe',
@@ -434,6 +524,22 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     color: '#7c3aed',
     accent: '#ddd6fe',
   },
+  hospital: {
+    id: 'hospital',
+    name: 'Nemocnice',
+    icon: '🏥',
+    kind: 'community',
+    costCoins: 680,
+    costMaterials: { glass: 3, brick: 3, slab: 3 },
+    popCapProvided: 60,
+    unlockLevel: 7,
+    maxCount: 1,
+    removable: false,
+    movable: true,
+    description: 'Zvyšuje limit populace o +60.',
+    color: '#e11d48',
+    accent: '#ffe4e6',
+  },
   road: {
     id: 'road',
     name: 'Cesta',
@@ -469,12 +575,26 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     kind: 'decor',
     costCoins: 65,
     unlockLevel: 2,
-    maxCount: 10,
+    maxCount: 12,
     removable: true,
     movable: true,
     description: 'Elegantní park s kašnou pro občany.',
     color: '#0ea5e9',
     accent: '#bae6fd',
+  },
+  windmill: {
+    id: 'windmill',
+    name: 'Větrný mlýn',
+    icon: '🌬️',
+    kind: 'decor',
+    costCoins: 180,
+    unlockLevel: 3,
+    maxCount: 4,
+    removable: true,
+    movable: true,
+    description: 'Malebný dřevěný větrný mlýn s točícími se lopatkami.',
+    color: '#d97706',
+    accent: '#fef3c7',
   },
 };
 
