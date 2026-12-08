@@ -22,6 +22,12 @@ export interface EraDef {
     house?: string;
     tree?: string;
     monument?: string;
+    barn?: string;
+    bakery?: string;
+    feed_mill?: string;
+    helipad?: string;
+    station?: string;
+    train?: string;
   };
 }
 
@@ -48,6 +54,12 @@ export const ERAS: EraDef[] = [
       house: 'africa_hut',
       tree: 'africa_baobab',
       monument: 'africa_totem',
+      barn: 'africa_barn',
+      bakery: 'africa_bakery',
+      feed_mill: 'africa_mill',
+      helipad: 'africa_courier',
+      station: 'africa_caravan_post',
+      train: 'africa_caravan',
     },
   },
   {
@@ -72,6 +84,10 @@ export const ERAS: EraDef[] = [
       house: 'meso_house',
       tree: 'africa_baobab',
       monument: 'meso_ziggurat',
+      barn: 'africa_barn',
+      helipad: 'africa_courier',
+      station: 'africa_caravan_post',
+      train: 'africa_caravan',
     },
   },
   {
@@ -95,6 +111,10 @@ export const ERAS: EraDef[] = [
       cottage: 'meso_house',
       house: 'meso_house',
       monument: 'meso_ziggurat',
+      barn: 'africa_barn',
+      helipad: 'africa_courier',
+      station: 'africa_caravan_post',
+      train: 'africa_caravan',
     },
   },
   {

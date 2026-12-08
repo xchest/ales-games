@@ -238,16 +238,22 @@ function generateMarketOffers(level: number, rng = Math.random): MarketOffer[] {
 
 function createDefaultExpansions(): ExpansionZone[] {
   return [
-    { id: 'west_near', label: 'Západní louka', x1: 5, y1: 8, x2: 8, y2: 20, costCoins: 180, unlocked: false },
-    { id: 'east_near', label: 'Říční promenáda', x1: 21, y1: 8, x2: 25, y2: 20, costCoins: 240, unlocked: false },
-    { id: 'south_w1', label: 'Jihozápadní pole', x1: 9, y1: 21, x2: 14, y2: 25, costCoins: 320, unlocked: false },
-    { id: 'south_e1', label: 'Jihovýchodní háj', x1: 15, y1: 21, x2: 20, y2: 25, costCoins: 420, unlocked: false },
-    { id: 'north_w', label: 'Severní údolí', x1: 5, y1: 0, x2: 14, y2: 6, costCoins: 560, unlocked: false },
-    { id: 'north_e', label: 'Severní břeh', x1: 15, y1: 0, x2: 25, y2: 6, costCoins: 720, unlocked: false },
-    { id: 'far_west', label: 'Západní pahorkatina', x1: 0, y1: 8, x2: 4, y2: 20, costCoins: 900, unlocked: false },
-    { id: 'far_east_s', label: 'Přístavní zátoka', x1: 21, y1: 21, x2: 25, y2: 31, costCoins: 1150, unlocked: false },
-    { id: 'deep_south_w', label: 'Jižní planina', x1: 0, y1: 21, x2: 8, y2: 31, costCoins: 1450, unlocked: false },
-    { id: 'deep_south_e', label: 'Královský park', x1: 9, y1: 26, x2: 20, y2: 31, costCoins: 1800, unlocked: false },
+    { id: 'w_1', label: 'Západní savana I', x1: 5, y1: 8, x2: 8, y2: 11, costCoins: 120, unlocked: false },
+    { id: 'w_2', label: 'Západní savana II', x1: 5, y1: 12, x2: 8, y2: 15, costCoins: 150, unlocked: false },
+    { id: 'w_3', label: 'Západní savana III', x1: 5, y1: 16, x2: 8, y2: 19, costCoins: 180, unlocked: false },
+    { id: 'e_1', label: 'Říční břeh I', x1: 21, y1: 8, x2: 24, y2: 11, costCoins: 140, unlocked: false },
+    { id: 'e_2', label: 'Říční břeh II', x1: 21, y1: 12, x2: 24, y2: 15, costCoins: 170, unlocked: false },
+    { id: 'e_3', label: 'Říční břeh III', x1: 21, y1: 16, x2: 24, y2: 19, costCoins: 200, unlocked: false },
+    { id: 's_1', label: 'Jižní louka I', x1: 9, y1: 21, x2: 12, y2: 24, costCoins: 160, unlocked: false },
+    { id: 's_2', label: 'Jižní louka II', x1: 13, y1: 21, x2: 16, y2: 24, costCoins: 190, unlocked: false },
+    { id: 's_3', label: 'Jižní louka III', x1: 17, y1: 21, x2: 20, y2: 24, costCoins: 220, unlocked: false },
+    { id: 'n_1', label: 'Severní stezka I', x1: 9, y1: 2, x2: 12, y2: 5, costCoins: 240, unlocked: false },
+    { id: 'n_2', label: 'Severní stezka II', x1: 13, y1: 2, x2: 16, y2: 5, costCoins: 280, unlocked: false },
+    { id: 'n_3', label: 'Severní stezka III', x1: 17, y1: 2, x2: 20, y2: 5, costCoins: 320, unlocked: false },
+    { id: 'sw_out', label: 'Jihozápadní háj', x1: 5, y1: 21, x2: 8, y2: 24, costCoins: 380, unlocked: false },
+    { id: 'se_out', label: 'Přístavní cíp', x1: 21, y1: 21, x2: 24, y2: 24, costCoins: 420, unlocked: false },
+    { id: 'fw_1', label: 'Vzdálený západ I', x1: 1, y1: 8, x2: 4, y2: 11, costCoins: 460, unlocked: false },
+    { id: 'fw_2', label: 'Vzdálený západ II', x1: 1, y1: 12, x2: 4, y2: 15, costCoins: 500, unlocked: false },
   ];
 }
 
@@ -331,6 +337,21 @@ export function ensureTownshipDefaults(state: TownshipState, now = Date.now()): 
       }
     }
     state.mapVersion = 3;
+  }
+
+  // Migrate v3 oversized expansion bands to 4x4 grid squares
+  if (state.mapVersion < 4) {
+    const oldZones = Array.isArray(state.expansions) ? state.expansions : [];
+    const nextZones = createDefaultExpansions();
+    for (const nz of nextZones) {
+      const cx = Math.floor((nz.x1 + nz.x2) / 2);
+      const cy = Math.floor((nz.y1 + nz.y2) / 2);
+      if (oldZones.some((oz) => oz.unlocked && cx >= oz.x1 && cx <= oz.x2 && cy >= oz.y1 && cy <= oz.y2)) {
+        nz.unlocked = true;
+      }
+    }
+    state.expansions = nextZones;
+    state.mapVersion = 4;
   }
 
   if (!state.ship) {
@@ -456,7 +477,7 @@ export function createInitialTownshipState(now = Date.now()): TownshipState {
 
   return {
     version: TOWNSHIP_SAVE_VERSION,
-    mapVersion: 3,
+    mapVersion: 4,
     townName: 'Alešov',
     level: 1,
     xp: 0,

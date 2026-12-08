@@ -31,6 +31,12 @@ OBJECTS = [
     "boss_red",
     "farmer_hero",
     "m3_crate",
+    "africa_barn",
+    "africa_bakery",
+    "africa_mill",
+    "africa_courier",
+    "africa_caravan_post",
+    "africa_caravan",
 ]
 
 

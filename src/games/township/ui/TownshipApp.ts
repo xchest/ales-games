@@ -235,9 +235,9 @@ export class TownshipApp {
         </div>
 
         <div class="ts-corner-br" id="ts-corner-br">
-          <button class="dock-btn" data-act="helipad">${ICONS.helipad}<span>Vrtulník</span><em class="badge hidden" id="badge-heli">0</em></button>
-          <button class="dock-btn" data-act="train">${ICONS.train}<span>Vlak</span><em class="badge hidden" id="badge-train">!</em></button>
-          <button class="dock-btn" data-act="ship">${ICONS.ship}<span>Loď</span></button>
+          <button class="dock-btn" data-act="helipad">${ICONS.helipad}<span id="lbl-heli">Vrtulník</span><em class="badge hidden" id="badge-heli">0</em></button>
+          <button class="dock-btn" data-act="train">${ICONS.train}<span id="lbl-train">Vlak</span><em class="badge hidden" id="badge-train">!</em></button>
+          <button class="dock-btn" data-act="ship">${ICONS.ship}<span id="lbl-ship">Loď</span></button>
           <button class="play-fab" data-act="play-hub" title="Minihry">▶ <span id="play-fab-lvl">1</span></button>
         </div>
 
@@ -608,6 +608,13 @@ export class TownshipApp {
     const eraLbl = this.root.querySelector('#side-era-label');
     if (eraIco) eraIco.textContent = era.monumentIcon;
     if (eraLbl) eraLbl.textContent = `${era.name.split(':')[0]} (${this.state.monumentStage ?? 0}/3)`;
+
+    const lblHeli = this.root.querySelector('#lbl-heli');
+    const lblTrain = this.root.querySelector('#lbl-train');
+    const lblShip = this.root.querySelector('#lbl-ship');
+    if (lblHeli) lblHeli.textContent = era.index < 5 ? 'Posel' : 'Vrtulník';
+    if (lblTrain) lblTrain.textContent = era.index < 5 ? 'Karavana' : 'Vlak';
+    if (lblShip) lblShip.textContent = era.index < 5 ? 'Kánoe' : 'Loď';
 
     // Update dock badges
     const readyOrders = this.state.orders.filter((o) => canFulfillOrder(this.state, o)).length;
@@ -1284,10 +1291,12 @@ export class TownshipApp {
   private getShopSpriteKey(defId: string): string | null {
     const era = getEra(this.state.eraIndex ?? 0);
     if (defId === 'field') return 'field_empty';
-    if (defId === 'barn') return 'barn';
-    if (defId === 'bakery' || defId === 'pizzeria' || defId === 'chocolatier') return 'bakery';
+    if (defId === 'barn') return era.spriteOverrides?.barn ?? 'barn';
+    if (defId === 'bakery' || defId === 'pizzeria' || defId === 'chocolatier') {
+      return era.spriteOverrides?.bakery ?? 'bakery';
+    }
     if (defId === 'feed_mill' || defId === 'dairy' || defId === 'sugar_factory' || defId === 'textile' || defId === 'windmill') {
-      return 'feed_mill';
+      return era.spriteOverrides?.feed_mill ?? 'feed_mill';
     }
     if (defId === 'cowshed' || defId === 'chicken_coop' || defId === 'sheep_farm' || defId === 'apiary') {
       return 'cowshed';
@@ -1296,8 +1305,8 @@ export class TownshipApp {
     if (defId === 'house' || defId === 'villa' || defId === 'apartment' || defId === 'cafe' || defId === 'school' || defId === 'cinema' || defId === 'hospital') {
       return era.spriteOverrides?.house ?? 'house';
     }
-    if (defId === 'station') return 'station';
-    if (defId === 'helipad') return 'helipad';
+    if (defId === 'station') return era.spriteOverrides?.station ?? 'station';
+    if (defId === 'helipad') return era.spriteOverrides?.helipad ?? 'helipad';
     if (defId === 'tree') return era.spriteOverrides?.tree ?? 'tree';
     return null;
   }
@@ -1418,6 +1427,11 @@ export class TownshipApp {
                     .join(' ')
                 : '';
               const spriteKey = this.getShopSpriteKey(def.id);
+              const bonusPill = def.popProvided
+                ? `+${def.popProvided} 👥`
+                : def.popCapProvided
+                ? `+${def.popCapProvided} 🏠`
+                : '';
               return `
                 <div class="shop-card ${locked || maxed ? 'locked' : ''}">
                   <div class="shop-top">
@@ -1429,7 +1443,7 @@ export class TownshipApp {
                     <span class="shop-count">${count}/${def.maxCount}</span>
                   </div>
                   <strong>${def.name}</strong>
-                  <p>${def.description}</p>
+                  ${bonusPill ? `<div class="shop-bonus">${bonusPill}</div>` : ''}
                   <div class="shop-cost">🪙 ${def.costCoins} ${matStr} ${def.popRequired ? `• 👥 ${def.popRequired}` : ''}</div>
                   <button class="btn-primary btn-sm" data-buy="${def.id}" ${locked || maxed ? 'disabled' : ''}>
                     ${locked ? `🔒 Lvl ${def.unlockLevel}` : maxed ? 'Maximum' : 'Postavit'}

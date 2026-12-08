@@ -53,6 +53,12 @@ const SPRITE_FILES = [
   'africa_hut',
   'africa_totem',
   'africa_baobab',
+  'africa_barn',
+  'africa_bakery',
+  'africa_mill',
+  'africa_courier',
+  'africa_caravan_post',
+  'africa_caravan',
   'meso_ziggurat',
   'meso_house',
 ] as const;
@@ -382,8 +388,8 @@ export class Town25DRenderer {
     // 2. Continuous painterly river (x >= 26) with scrolling water texture & sandy shoreline
     this.drawRiver(ctx, t);
 
-    // 2b. Continuous railway embankment (y = 7), locked forest tint, and optional build grid
-    this.drawRailway(ctx);
+    // 2b. Continuous railway embankment or trade trail (y = 7), locked forest tint, and optional build grid
+    this.drawRailway(ctx, era);
     const showGrid = Boolean(opts.buildDefId || opts.moveUid);
     for (let y = 0; y < MAP_SIZE; y++) {
       for (let x = 0; x < MAP_SIZE; x++) {
@@ -397,7 +403,28 @@ export class Town25DRenderer {
       }
     }
 
-    // 3. Build / Move preview highlight
+    // 2c. Dashed 4x4 outline around locked expansion squares
+    ctx.save();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]);
+    for (const zone of state.expansions) {
+      if (zone.unlocked) continue;
+      const p1 = this.gridToWorld(zone.x1, zone.y1);
+      const p2 = this.gridToWorld(zone.x2 + 1, zone.y1);
+      const p3 = this.gridToWorld(zone.x2 + 1, zone.y2 + 1);
+      const p4 = this.gridToWorld(zone.x1, zone.y2 + 1);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.lineTo(p3.x, p3.y);
+      ctx.lineTo(p4.x, p4.y);
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 3. Build / Move preview highlight + live floating ghost sprite
     if (opts.hoverTile && (opts.buildDefId || opts.moveUid)) {
       const { x, y } = opts.hoverTile;
       if (x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE) {
@@ -411,6 +438,14 @@ export class Town25DRenderer {
           valid ? '#15803d' : '#b91c1c',
           2.5
         );
+        const previewDefId =
+          opts.buildDefId ?? state.buildings.find((b) => b.uid === opts.moveUid)?.defId ?? null;
+        if (previewDefId && previewDefId !== 'road') {
+          const previewKey =
+            previewDefId === 'field' ? 'field_empty' : this.getSpriteKeyForBuilding(previewDefId, era);
+          const bobOffset = Math.sin(t * 5) * 0.08;
+          this.drawSpriteAt(ctx, previewKey, x, y - bobOffset, 1.15, valid ? 0.82 : 0.45);
+        }
       }
     }
 
@@ -431,10 +466,10 @@ export class Town25DRenderer {
     const items: RenderItem[] = [];
     const overlays: Array<() => void> = [];
 
-    // Train on y = 7 (in front of station which is drawn at y - 0.65)
+    // Train / Caravan on y = 7 (in front of station which is drawn at y - 1.5)
     items.push({
       depth: this.rotateGrid(13, 7).rx + this.rotateGrid(13, 7).ry + 0.1,
-      draw: () => this.drawTrain(ctx, state, t, nowMs),
+      draw: () => this.drawTrain(ctx, state, t, nowMs, era),
     });
 
     // Locked forest wild trees & expansion locks
@@ -475,8 +510,8 @@ export class Town25DRenderer {
 
     for (const b of state.buildings) {
       if (b.defId === 'road') continue;
-      // Offset station slightly north of the railway so train rolls cleanly in front
-      const drawY = b.defId === 'station' ? b.y - 0.85 : b.y;
+      // Offset station cleanly north of the trail/railway so caravan/train never overlaps it
+      const drawY = b.defId === 'station' ? b.y - 1.5 : b.y;
       const { rx, ry } = this.rotateGrid(b.x, drawY);
       items.push({
         depth: rx + ry,
@@ -492,14 +527,14 @@ export class Town25DRenderer {
       ov();
     }
 
-    // 8. Flying Helicopter
+    // 8. Flying Messenger Eagle (ancient eras) or Helicopter (modern eras)
     if (state.heliFlightUntil && state.heliFlightUntil > nowMs) {
       const progress = 1 - (state.heliFlightUntil - nowMs) / 4500;
       const helipad = state.buildings.find((b) => b.defId === 'helipad');
       const origin = helipad ? this.gridToWorld(helipad.x, helipad.y) : { x: 0, y: 0 };
       const hx = origin.x + Math.sin(progress * Math.PI) * 220;
       const hy = origin.y - 45 - Math.sin(progress * Math.PI) * 130;
-      this.drawFlyingHelicopter(ctx, hx, hy, t);
+      this.drawFlyingHelicopter(ctx, hx, hy, t, era);
     }
 
     // 9. Floating texts
@@ -525,11 +560,40 @@ export class Town25DRenderer {
     ctx.restore();
   }
 
-  private drawRailway(ctx: CanvasRenderingContext2D): void {
+  private drawRailway(ctx: CanvasRenderingContext2D, era: EraDef): void {
     const pStart = this.gridToWorld(-14, 7.5);
     const pEnd = this.gridToWorld(25.8, 7.5);
     ctx.save();
     ctx.lineCap = 'butt';
+
+    if (era.index < 5) {
+      // Ancient caravan trade trail (sand/earth path with stone markers, no steel rails)
+      ctx.strokeStyle = '#a6864f';
+      ctx.lineWidth = 32;
+      ctx.beginPath();
+      ctx.moveTo(pStart.x, pStart.y);
+      ctx.lineTo(pEnd.x, pEnd.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#c8a870';
+      ctx.lineWidth = 26;
+      ctx.beginPath();
+      ctx.moveTo(pStart.x, pStart.y);
+      ctx.lineTo(pEnd.x, pEnd.y);
+      ctx.stroke();
+
+      ctx.fillStyle = '#78716c';
+      for (let x = -12; x < 25; x += 2.2) {
+        const m1 = this.gridToWorld(x, 7.12);
+        const m2 = this.gridToWorld(x + 1.1, 7.88);
+        ctx.beginPath();
+        ctx.arc(m1.x, m1.y, 2.8, 0, Math.PI * 2);
+        ctx.arc(m2.x, m2.y, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
 
     // Continuous gravel embankment
     ctx.strokeStyle = '#78716c';
@@ -703,52 +767,73 @@ export class Town25DRenderer {
       }
     }
 
-    // Pass 3: Center lines
-    ctx.strokeStyle = palette.line;
-    ctx.lineWidth = 1.8;
-    ctx.setLineDash([4, 4]);
-    for (const r of roads) {
-      const c = getCenter(r.x, r.y);
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        if (roadSet.has(`${r.x + dx},${r.y + dy}`)) {
-          const mid = getEdgeMid(r.x, r.y, r.x + dx, r.y + dy);
-          ctx.beginPath();
-          ctx.moveTo(c.x, c.y);
-          ctx.lineTo(mid.x, mid.y);
-          ctx.stroke();
+    // Pass 3: Center lines only for modern/paved roads (omit on ancient dirt/clay trails)
+    if (style !== 'trail' && style !== 'clay') {
+      ctx.strokeStyle = palette.line;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 4]);
+      for (const r of roads) {
+        const c = getCenter(r.x, r.y);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (roadSet.has(`${r.x + dx},${r.y + dy}`)) {
+            const mid = getEdgeMid(r.x, r.y, r.x + dx, r.y + dy);
+            ctx.beginPath();
+            ctx.moveTo(c.x, c.y);
+            ctx.lineTo(mid.x, mid.y);
+            ctx.stroke();
+          }
         }
       }
+      ctx.setLineDash([]);
     }
-    ctx.setLineDash([]);
     ctx.restore();
   }
 
   private drawRoadCars(ctx: CanvasRenderingContext2D, roads: PlacedBuilding[], t: number, style: RoadStyle): void {
     if (roads.length < 2) return;
-    const isAncient = style === 'trail' || style === 'clay';
-    const carColors = ['#ef4444', '#facc15', '#3b82f6'];
-    const count = Math.min(3, Math.floor(roads.length / 2));
+    const roadSet = new Map(roads.map((r) => [`${r.x},${r.y}`, r]));
+    const pairs: Array<[PlacedBuilding, PlacedBuilding]> = [];
+    for (const r of roads) {
+      const next = roadSet.get(`${r.x + 1},${r.y}`) ?? roadSet.get(`${r.x},${r.y + 1}`);
+      if (next) pairs.push([r, next]);
+    }
+    if (pairs.length === 0) return;
+
+    const isWalkers = style === 'trail' || style === 'clay' || style === 'stone' || style === 'cobble';
+    const tunicColors = ['#d97706', '#059669', '#dc2626', '#2563eb'];
+    const count = Math.min(4, pairs.length);
+
     for (let i = 0; i < count; i++) {
-      const r = roads[Math.floor((t * 1.4 + i * 2.1) % roads.length)];
-      const p = this.gridToWorld(r.x, r.y);
-      const bob = Math.sin(t * 8 + i) * 1;
+      const [a, b] = pairs[(i * 2) % pairs.length];
+      const ping = Math.abs(((t * 0.45 + i * 0.37) % 2) - 1);
+      const gx = a.x + (b.x - a.x) * ping;
+      const gy = a.y + (b.y - a.y) * ping;
+      const p = this.gridToWorld(gx, gy);
+      const cy = p.y + TILE_H * 0.5;
       ctx.save();
-      if (isAncient) {
-        ctx.fillStyle = '#78350f';
+      if (isWalkers) {
+        const stepBob = Math.abs(Math.sin(t * 7 + i * 2)) * 2;
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
         ctx.beginPath();
-        ctx.roundRect(p.x - 5, p.y + TILE_H * 0.42 + bob, 10, 6, 2);
+        ctx.ellipse(p.x, cy + 2, 4, 2, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#fef3c7';
+
+        ctx.fillStyle = tunicColors[i % tunicColors.length];
         ctx.beginPath();
-        ctx.roundRect(p.x - 3.5, p.y + TILE_H * 0.42 + bob - 1, 7, 4, 2);
+        ctx.roundRect(p.x - 2.5, cy - 8 - stepBob, 5, 7, 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fed7aa';
+        ctx.beginPath();
+        ctx.arc(p.x, cy - 10.5 - stepBob, 2.4, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        ctx.fillStyle = carColors[i % carColors.length];
+        ctx.fillStyle = tunicColors[i % tunicColors.length];
         ctx.beginPath();
-        ctx.roundRect(p.x - 8, p.y + TILE_H * 0.4 + bob, 16, 9, 4);
+        ctx.roundRect(p.x - 7, cy - 5, 14, 8, 3);
         ctx.fill();
         ctx.fillStyle = '#e0f2fe';
-        ctx.fillRect(p.x - 4, p.y + TILE_H * 0.4 + bob + 1.5, 8, 4);
+        ctx.fillRect(p.x - 3.5, cy - 3.5, 7, 3.5);
       }
       ctx.restore();
     }
@@ -785,31 +870,34 @@ export class Town25DRenderer {
     }
   }
 
-  private drawTrain(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, nowMs: number): void {
-    let trainX = 13;
+  private drawTrain(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, nowMs: number, era: EraDef): void {
+    let trainX = 12.2;
     if (state.train.status === 'traveling' && state.train.returnAt) {
       const frac = 1 - Math.max(0, state.train.returnAt - nowMs) / 75000;
-      if (frac < 0.25) trainX = 13 + frac * 4 * 14;
-      else if (frac > 0.75) trainX = -3 + (frac - 0.75) * 4 * 16;
+      if (frac < 0.25) trainX = 12.2 + frac * 4 * 14;
+      else if (frac > 0.75) trainX = -3 + (frac - 0.75) * 4 * 15.2;
       else return;
     }
 
     const p = this.gridToWorld(trainX, 7.5);
-    const trainImg = this.sprites.get('train');
+    const trainKey = era.spriteOverrides?.train ?? 'train';
+    const trainImg = this.sprites.get(trainKey);
     ctx.save();
     if (trainImg) {
-      const w = 138;
+      const w = trainKey === 'africa_caravan' ? 120 : 138;
       const h = (trainImg.height / trainImg.width) * w;
       ctx.drawImage(trainImg, p.x - w / 2, p.y - h * 0.76, w, h);
     }
 
-    // Steam puff
-    const puff = (t * 16) % 18;
-    ctx.globalAlpha = Math.max(0.1, 1 - puff / 18);
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(p.x + 20, p.y - 38 - puff, 5 + puff * 0.2, 0, Math.PI * 2);
-    ctx.fill();
+    // Steam puff only for steam/modern train, not ancient caravan
+    if (trainKey !== 'africa_caravan') {
+      const puff = (t * 16) % 18;
+      ctx.globalAlpha = Math.max(0.1, 1 - puff / 18);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(p.x + 20, p.y - 38 - puff, 5 + puff * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -881,10 +969,12 @@ export class Town25DRenderer {
   }
 
   private getSpriteKeyForBuilding(defId: string, era: EraDef): string {
-    if (defId === 'barn') return 'barn';
-    if (defId === 'bakery' || defId === 'pizzeria' || defId === 'chocolatier') return 'bakery';
+    if (defId === 'barn') return era.spriteOverrides?.barn ?? 'barn';
+    if (defId === 'bakery' || defId === 'pizzeria' || defId === 'chocolatier') {
+      return era.spriteOverrides?.bakery ?? 'bakery';
+    }
     if (defId === 'feed_mill' || defId === 'dairy' || defId === 'sugar_factory' || defId === 'textile' || defId === 'windmill') {
-      return 'feed_mill';
+      return era.spriteOverrides?.feed_mill ?? 'feed_mill';
     }
     if (defId === 'cowshed' || defId === 'chicken_coop' || defId === 'sheep_farm' || defId === 'apiary') {
       return 'cowshed';
@@ -893,8 +983,8 @@ export class Town25DRenderer {
     if (defId === 'house' || defId === 'villa' || defId === 'apartment' || defId === 'cafe' || defId === 'school' || defId === 'cinema' || defId === 'hospital') {
       return era.spriteOverrides?.house ?? 'house';
     }
-    if (defId === 'station') return 'station';
-    if (defId === 'helipad') return 'helipad';
+    if (defId === 'station') return era.spriteOverrides?.station ?? 'station';
+    if (defId === 'helipad') return era.spriteOverrides?.helipad ?? 'helipad';
     if (defId === 'tree') return era.spriteOverrides?.tree ?? 'tree';
     return 'cottage';
   }
@@ -1006,7 +1096,7 @@ export class Town25DRenderer {
         ? 1.22
         : 1.15;
 
-    const drawY = b.defId === 'station' ? b.y - 0.85 : b.y;
+    const drawY = b.defId === 'station' ? b.y - 1.5 : b.y;
     this.drawSpriteAt(ctx, spriteKey, b.x, drawY, scale);
 
     // Active factory smoke puffs
@@ -1064,12 +1154,33 @@ export class Town25DRenderer {
     ctx.restore();
   }
 
-  private drawFlyingHelicopter(ctx: CanvasRenderingContext2D, hx: number, hy: number, t: number): void {
+  private drawFlyingHelicopter(ctx: CanvasRenderingContext2D, hx: number, hy: number, t: number, era: EraDef): void {
     ctx.save();
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.beginPath();
     ctx.ellipse(hx, hy + 48, 18, 8, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    if (era.index < 5) {
+      // Messenger eagle/falcon for ancient eras
+      const flap = Math.sin(t * 14) * 9;
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hx - 18, hy - flap);
+      ctx.quadraticCurveTo(hx - 7, hy - 8, hx, hy);
+      ctx.quadraticCurveTo(hx + 7, hy - 8, hx + 18, hy - flap);
+      ctx.stroke();
+
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.ellipse(hx, hy + 1, 7, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
     ctx.fillStyle = '#f59e0b';
     ctx.beginPath();
     ctx.ellipse(hx, hy, 16, 10, 0, 0, Math.PI * 2);

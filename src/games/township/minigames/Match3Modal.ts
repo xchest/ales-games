@@ -78,6 +78,11 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   let activeTool: ActiveTool = null;
   let boosters = { hammer: 2, row: 1, col: 1, shuffle: 1 };
 
+  let clearingKeys = new Set<string>();
+  let dropKeys = new Set<string>();
+  let vfxHtml = '';
+  let boardShake = false;
+
   const grid: (Cell | null)[][] = Array.from({ length: SIZE }, () =>
     Array.from({ length: SIZE }, () => null)
   );
@@ -298,6 +303,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   }
 
   function applyGravity(): void {
+    dropKeys.clear();
     for (let c = 0; c < SIZE; c++) {
       const activeRows: number[] = [];
       const surviving: Cell[] = [];
@@ -311,7 +317,11 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       const newTiles = Array.from({ length: missing }, () => randomTile());
       const combined = [...newTiles, ...surviving];
       for (let idx = 0; idx < activeRows.length; idx++) {
-        grid[activeRows[idx]][c] = combined[idx];
+        const rr = activeRows[idx];
+        grid[rr][c] = combined[idx];
+        if (idx < missing) {
+          dropKeys.add(`${rr},${c}`);
+        }
       }
     }
   }
@@ -331,7 +341,113 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     }
   }
 
-  async function resolveAllClears(initialSet: Set<string>, createdSpecials: { r: number; c: number; kind: number; special: SpecialKind }[] = []): Promise<void> {
+  function collectClearsAndBuildVfx(
+    initialSet: Set<string>,
+    rainbowOrigin?: { r: number; c: number }
+  ): { clearedSet: Set<string>; html: string; hasRainbow: boolean; shake: boolean } {
+    const clearedSet = new Set<string>();
+    const queue = Array.from(initialSet);
+    const rocketsH: number[] = [];
+    const rocketsV: number[] = [];
+    const bombs: Array<{ r: number; c: number }> = [];
+    const rainbows: Array<{ r: number; c: number }> = rainbowOrigin ? [rainbowOrigin] : [];
+
+    while (queue.length > 0) {
+      const key = queue.shift()!;
+      if (clearedSet.has(key)) continue;
+      const [r, c] = key.split(',').map(Number);
+      const cell = grid[r]?.[c];
+      if (!cell || cell.blocked) continue;
+      clearedSet.add(key);
+
+      if (cell.kind < 0) continue;
+      if (cell.special === 'rocket_h') {
+        rocketsH.push(r);
+        for (let i = 0; i < SIZE; i++) queue.push(`${r},${i}`);
+      } else if (cell.special === 'rocket_v') {
+        rocketsV.push(c);
+        for (let i = 0; i < SIZE; i++) queue.push(`${i},${c}`);
+      } else if (cell.special === 'bomb') {
+        bombs.push({ r, c });
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const rr = r + dr;
+            const cc = c + dc;
+            if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE) queue.push(`${rr},${cc}`);
+          }
+        }
+      } else if (cell.special === 'rainbow') {
+        rainbows.push({ r, c });
+        const targetKind = cell.kind;
+        for (let rr = 0; rr < SIZE; rr++) {
+          for (let cc = 0; cc < SIZE; cc++) {
+            if (grid[rr][cc]?.kind === targetKind) queue.push(`${rr},${cc}`);
+          }
+        }
+      }
+    }
+
+    const parts: string[] = [];
+    let hasRainbow = rainbows.length > 0;
+    let shake = bombs.length > 0 || hasRainbow;
+
+    if (hasRainbow) {
+      const orig = rainbows[0];
+      const ox = orig.c * 100 + 50;
+      const oy = orig.r * 100 + 50;
+      const lines = Array.from(clearedSet)
+        .map((k, idx) => {
+          const [tr, tc] = k.split(',').map(Number);
+          const tx = tc * 100 + 50;
+          const ty = tr * 100 + 50;
+          const hue = (idx * 37) % 360;
+          return `<line class="m3-rainbow-beam" x1="${ox}" y1="${oy}" x2="${tx}" y2="${ty}" stroke="hsl(${hue}, 95%, 65%)" />`;
+        })
+        .join('');
+      parts.push(`<svg class="m3-vfx-svg" viewBox="0 0 800 800">${lines}</svg>`);
+    }
+
+    for (const r of rocketsH) {
+      parts.push(`<div class="m3-beam-h" style="top:${r * 12.5 + 6.25}%"></div>`);
+    }
+    for (const c of rocketsV) {
+      parts.push(`<div class="m3-beam-v" style="left:${c * 12.5 + 6.25}%"></div>`);
+    }
+    for (const b of bombs) {
+      parts.push(`<div class="m3-shockwave" style="left:${b.c * 12.5 + 6.25}%;top:${b.r * 12.5 + 6.25}%"></div>`);
+    }
+
+    // Center floating label
+    if (clearedSet.size > 0) {
+      let sumR = 0;
+      let sumC = 0;
+      for (const k of clearedSet) {
+        const [r, c] = k.split(',').map(Number);
+        sumR += r;
+        sumC += c;
+      }
+      const avgR = sumR / clearedSet.size;
+      const avgC = sumC / clearedSet.size;
+      const label = hasRainbow
+        ? '🪩 DUHOVÝ BLESK!'
+        : bombs.length > 0
+        ? '💥 BOOM!'
+        : rocketsH.length > 0 || rocketsV.length > 0
+        ? '🚀 ZÁSAH!'
+        : `+${clearedSet.size}`;
+      parts.push(
+        `<div class="m3-float-pop" style="left:${avgC * 12.5 + 6.25}%;top:${avgR * 12.5 + 6.25}%">${label}</div>`
+      );
+    }
+
+    return { clearedSet, html: parts.join(''), hasRainbow, shake };
+  }
+
+  async function resolveAllClears(
+    initialSet: Set<string>,
+    createdSpecials: { r: number; c: number; kind: number; special: SpecialKind }[] = [],
+    rainbowOrigin?: { r: number; c: number }
+  ): Promise<void> {
     busy = true;
     let toClear = new Set(initialSet);
     let firstPass = true;
@@ -339,6 +455,20 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     while (toClear.size > 0) {
       comboCount++;
       audio.playPop();
+
+      // Phase A: Highlight matched tiles + show Rainbow beams / Rocket lasers / Bomb shockwaves
+      const preview = collectClearsAndBuildVfx(toClear, firstPass ? rainbowOrigin : undefined);
+      clearingKeys = preview.clearedSet;
+      vfxHtml = preview.html;
+      boardShake = preview.shake;
+      render();
+      await new Promise((r) => setTimeout(r, preview.hasRainbow ? 360 : 240));
+
+      // Phase B: Actually clear tiles, break adjacent crates, spawn specials & apply gravity
+      clearingKeys = new Set();
+      vfxHtml = '';
+      boardShake = false;
+
       const extra = new Set<string>();
       const clearedSet = new Set<string>();
 
@@ -349,7 +479,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         clearCell(r, c, extra);
       }
 
-      // Chain-trigger any specials caught in explosions
       while (extra.size > 0) {
         const batch = Array.from(extra);
         extra.clear();
@@ -361,7 +490,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         }
       }
 
-      // Break adjacent crates next to cleared matches
       for (const key of clearedSet) {
         const [r, c] = key.split(',').map(Number);
         for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -392,6 +520,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       createdSpecials = next.specials;
     }
 
+    dropKeys.clear();
     busy = false;
     checkEndState();
     render();
@@ -429,7 +558,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
           }
         }
       }
-      await resolveAllClears(clearSet);
+      const rainbowPos = a.special === 'rainbow' ? { r: r2, c: c2 } : { r: r1, c: c1 };
+      await resolveAllClears(clearSet, [], rainbowPos);
       return;
     }
 
@@ -600,15 +730,19 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
           <div class="m3-board-wrap">
             <div class="m3-wood-frame">
-              <div class="m3-board" id="m3-board">
+              <div class="m3-vfx-layer">${vfxHtml}</div>
+              <div class="m3-board ${boardShake ? 'm3-shake' : ''}" id="m3-board">
                 ${grid
                   .map((row, r) =>
                     row
                       .map((cell, c) => {
                         if (!cell || cell.blocked) return `<div class="m3-void"></div>`;
+                        const key = `${r},${c}`;
                         const isSel = selected && selected.r === r && selected.c === c;
+                        const isClr = clearingKeys.has(key);
+                        const isDrop = dropKeys.has(key);
                         if (cell.kind === -1) {
-                          return `<button class="m3-cell crate ${isSel ? 'sel' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" /></button>`;
+                          return `<button class="m3-cell crate ${isSel ? 'sel' : ''} ${isClr ? 'm3-clearing' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" /></button>`;
                         }
                         const vis = TILE_VISUALS[cell.kind];
                         const isRainbow = cell.special === 'rainbow';
@@ -619,11 +753,9 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                             ? '↕️'
                             : cell.special === 'bomb'
                             ? '💣'
-                            : cell.special === 'rainbow'
-                            ? '🪩'
                             : '';
                         return `
-                          <button class="m3-cell ${isSel ? 'sel' : ''} ${cell.special !== 'none' ? 'special' : ''} ${isRainbow ? 'rainbow' : ''}" style="background:${isRainbow ? 'linear-gradient(135deg,#f43f5e,#f59e0b,#22c55e,#38bdf8,#a855f7)' : vis.bg}" data-r="${r}" data-c="${c}">
+                          <button class="m3-cell ${isSel ? 'sel' : ''} ${cell.special !== 'none' ? 'special' : ''} ${isRainbow ? 'rainbow' : ''} ${isClr ? 'm3-clearing' : ''} ${isDrop ? 'm3-drop' : ''}" style="background:${isRainbow ? 'linear-gradient(135deg,#f43f5e,#f59e0b,#22c55e,#38bdf8,#a855f7)' : vis.bg}" data-r="${r}" data-c="${c}">
                             ${isRainbow ? '<span class="m3-rainbow-core">🪩</span>' : vis.svg}
                             ${spBadge && !isRainbow ? `<em class="m3-sp">${spBadge}</em>` : ''}
                           </button>
