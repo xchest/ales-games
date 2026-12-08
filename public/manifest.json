@@ -1,0 +1,19 @@
+{
+  "name": "Alešovy Hry",
+  "short_name": "Alešovy Hry",
+  "description": "Vlastní bezplatné hry bez reklam a mikrotransakcí: Township, Farmland, Top War.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1b4332",
+  "theme_color": "#2d6a4f",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

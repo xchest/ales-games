@@ -1,0 +1,419 @@
+import { audio } from '../../../shared/audio';
+
+interface GateObj {
+  y: number;
+  side: 'left' | 'right';
+  op: 'add' | 'mul' | 'sub' | 'div';
+  val: number;
+  hit: boolean;
+}
+
+interface EnemyWave {
+  y: number;
+  x: number;
+  hp: number;
+  maxHp: number;
+  isBoss: boolean;
+}
+
+interface Bullet {
+  x: number;
+  y: number;
+}
+
+export interface RunnerOptions {
+  stage: number;
+  onWin: () => void;
+  onClose: () => void;
+}
+
+export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions): void {
+  const W = 340;
+  const H = 460;
+  const LANE_LEFT = 32;
+  const LANE_RIGHT = W - 32;
+
+  let squad = 3 + Math.floor(opts.stage / 2);
+  let playerX = W / 2;
+  let targetX = W / 2;
+  let fireTimer = 0;
+  let distance = 0;
+  const totalDistance = 1750 + opts.stage * 220;
+  let gameState: 'playing' | 'won' | 'lost' = 'playing';
+  let rafId = 0;
+  let lastTime = performance.now();
+  let popupText = '';
+  let popupTimer = 0;
+
+  const bullets: Bullet[] = [];
+  const gates: GateObj[] = [];
+  const enemies: EnemyWave[] = [];
+  const keys = new Set<string>();
+
+  function buildTrack(): void {
+    gates.length = 0;
+    enemies.length = 0;
+    bullets.length = 0;
+
+    const gateRows = 5 + Math.min(4, Math.floor(opts.stage / 2));
+    for (let i = 1; i <= gateRows; i++) {
+      const gy = -i * 270;
+      const goodLeft = i % 2 === 1;
+      const leftOp: GateObj['op'] = goodLeft ? (i % 3 === 0 ? 'mul' : 'add') : 'sub';
+      const rightOp: GateObj['op'] = !goodLeft ? (i % 3 === 0 ? 'mul' : 'add') : i % 4 === 0 ? 'div' : 'sub';
+      gates.push({
+        y: gy,
+        side: 'left',
+        op: leftOp,
+        val: leftOp === 'mul' ? 2 : leftOp === 'add' ? 4 + opts.stage * 2 : 3 + opts.stage,
+        hit: false,
+      });
+      gates.push({
+        y: gy,
+        side: 'right',
+        op: rightOp,
+        val: rightOp === 'mul' ? 2 : rightOp === 'add' ? 5 + opts.stage * 2 : rightOp === 'div' ? 2 : 4 + opts.stage,
+        hit: false,
+      });
+
+      // Enemy squad between gate rows
+      enemies.push({
+        y: gy - 135,
+        x: i % 2 === 0 ? W * 0.34 : W * 0.66,
+        hp: 6 + opts.stage * 5 + i * 2,
+        maxHp: 6 + opts.stage * 5 + i * 2,
+        isBoss: false,
+      });
+    }
+
+    // Final Stage Boss
+    const bossHp = 28 + opts.stage * 22;
+    enemies.push({
+      y: -(gateRows + 1) * 270 - 120,
+      x: W / 2,
+      hp: bossHp,
+      maxHp: bossHp,
+      isBoss: true,
+    });
+  }
+
+  container.classList.remove('hidden');
+  container.innerHTML = `
+    <div class="ts-modal runner-modal">
+      <div class="modal-head">
+        <h3>⚔️ Vojáci &amp; Brány — Vlna ${opts.stage}</h3>
+        <button class="modal-close" id="run-close">✕</button>
+      </div>
+      <canvas id="run-canvas" width="${W}" height="${H}" class="runner-canvas"></canvas>
+      <div id="run-footer" class="runner-footer">
+        <span class="muted">Táhni prstem/myší nebo A/D • Střílej do bran a nič nepřátele!</span>
+      </div>
+    </div>
+  `;
+
+  const canvas = container.querySelector<HTMLCanvasElement>('#run-canvas')!;
+  const ctx = canvas.getContext('2d')!;
+  const footer = container.querySelector<HTMLElement>('#run-footer')!;
+
+  function cleanup(): void {
+    cancelAnimationFrame(rafId);
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keyup', onKeyUp);
+  }
+
+  function closeModal(): void {
+    cleanup();
+    opts.onClose();
+  }
+
+  container.querySelector('#run-close')?.addEventListener('click', closeModal);
+
+  const onKeyDown = (e: KeyboardEvent) => keys.add(e.key.toLowerCase());
+  const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+
+  let dragging = false;
+  canvas.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    const rect = canvas.getBoundingClientRect();
+    targetX = ((e.clientX - rect.left) / rect.width) * W;
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const rect = canvas.getBoundingClientRect();
+    targetX = ((e.clientX - rect.left) / rect.width) * W;
+  });
+  canvas.addEventListener('pointerup', () => {
+    dragging = false;
+  });
+
+  function formatGate(g: GateObj): string {
+    if (g.op === 'add') return `+${g.val}`;
+    if (g.op === 'mul') return `×${g.val}`;
+    if (g.op === 'sub') return `-${g.val}`;
+    return `÷${g.val}`;
+  }
+
+  function showResultButtons(won: boolean): void {
+    footer.innerHTML = won
+      ? `<div class="m3-result win"><strong>🏆 Vlna ${opts.stage} dobyta!</strong><button class="btn-primary btn-sm" id="run-done">Zpět do města</button></div>`
+      : `<div class="m3-result lose"><strong>💀 Jednotka padla!</strong><button class="btn-secondary btn-sm" id="run-retry">Zkusit znovu</button></div>`;
+
+    footer.querySelector('#run-done')?.addEventListener('click', closeModal);
+    footer.querySelector('#run-retry')?.addEventListener('click', () => {
+      squad = 3 + Math.floor(opts.stage / 2);
+      playerX = W / 2;
+      targetX = W / 2;
+      distance = 0;
+      gameState = 'playing';
+      footer.innerHTML = `<span class="muted">Táhni prstem/myší nebo A/D • Střílej do bran a nič nepřátele!</span>`;
+      buildTrack();
+    });
+  }
+
+  function step(now: number): void {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    if (gameState === 'playing') {
+      const speed = 135;
+      distance += speed * dt;
+
+      if (keys.has('a') || keys.has('arrowleft')) targetX -= 240 * dt;
+      if (keys.has('d') || keys.has('arrowright')) targetX += 240 * dt;
+      targetX = Math.max(LANE_LEFT + 18, Math.min(LANE_RIGHT - 18, targetX));
+      playerX += (targetX - playerX) * Math.min(1, dt * 14);
+
+      // Auto-fire bullets
+      fireTimer += dt;
+      const fireRate = Math.max(0.08, 0.24 - Math.min(0.14, squad * 0.004));
+      if (fireTimer >= fireRate) {
+        fireTimer = 0;
+        const shots = Math.min(3, 1 + Math.floor(squad / 12));
+        for (let s = 0; s < shots; s++) {
+          const offset = (s - (shots - 1) / 2) * 10;
+          bullets.push({ x: playerX + offset, y: H - 78 });
+        }
+      }
+
+      // Move bullets
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        bullets[i].y -= 440 * dt;
+        if (bullets[i].y < -20) {
+          bullets.splice(i, 1);
+          continue;
+        }
+
+        // Check gate hits (shooting a gate upgrades it!)
+        let consumed = false;
+        for (const g of gates) {
+          if (g.hit) continue;
+          const gx = g.side === 'left' ? LANE_LEFT + (W / 2 - LANE_LEFT) / 2 : W / 2 + (LANE_RIGHT - W / 2) / 2;
+          if (Math.abs(bullets[i].y - g.y) < 16 && Math.abs(bullets[i].x - gx) < 62) {
+            if (g.op === 'add') g.val += 1;
+            else if (g.op === 'sub') {
+              g.val -= 1;
+              if (g.val <= 0) {
+                g.op = 'add';
+                g.val = 1;
+              }
+            }
+            consumed = true;
+            break;
+          }
+        }
+        if (consumed) {
+          bullets.splice(i, 1);
+          continue;
+        }
+
+        // Check enemy hits
+        for (let eIdx = enemies.length - 1; eIdx >= 0; eIdx--) {
+          const en = enemies[eIdx];
+          const rad = en.isBoss ? 34 : 22;
+          if (Math.hypot(bullets[i].x - en.x, bullets[i].y - en.y) < rad) {
+            en.hp -= 1;
+            bullets.splice(i, 1);
+            if (en.hp <= 0) {
+              const wasBoss = en.isBoss;
+              enemies.splice(eIdx, 1);
+              audio.playPop();
+              if (wasBoss) {
+                gameState = 'won';
+                audio.playLevelUp();
+                opts.onWin();
+                showResultButtons(true);
+              }
+            }
+            break;
+          }
+        }
+      }
+
+      // Move gates & check squad pass
+      for (const g of gates) {
+        g.y += speed * dt;
+        if (!g.hit && g.y >= H - 72 && g.y <= H - 40) {
+          const isLeft = playerX < W / 2;
+          if ((g.side === 'left' && isLeft) || (g.side === 'right' && !isLeft)) {
+            g.hit = true;
+            if (g.op === 'add') squad += g.val;
+            else if (g.op === 'mul') squad *= g.val;
+            else if (g.op === 'sub') squad -= g.val;
+            else if (g.op === 'div') squad = Math.floor(squad / g.val);
+            popupText = `${formatGate(g)} vojáků!`;
+            popupTimer = 1.0;
+            if (g.op === 'add' || g.op === 'mul') audio.playChime();
+            else audio.playError();
+            if (squad <= 0) {
+              squad = 0;
+              gameState = 'lost';
+              showResultButtons(false);
+            }
+          }
+        }
+      }
+
+      // Move enemies & check collision with player squad
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const en = enemies[i];
+        en.y += speed * dt;
+        if (en.y >= H - 78 && Math.abs(en.x - playerX) < (en.isBoss ? 48 : 34)) {
+          squad -= Math.max(1, Math.ceil(en.hp / 2));
+          enemies.splice(i, 1);
+          audio.playError();
+          if (squad <= 0) {
+            squad = 0;
+            gameState = 'lost';
+            showResultButtons(false);
+          } else if (en.isBoss) {
+            gameState = 'won';
+            audio.playLevelUp();
+            opts.onWin();
+            showResultButtons(true);
+          }
+        } else if (en.y > H + 30) {
+          enemies.splice(i, 1);
+        }
+      }
+
+      if (popupTimer > 0) popupTimer -= dt;
+    }
+
+    draw();
+    rafId = requestAnimationFrame(step);
+  }
+
+  function draw(): void {
+    // Road backdrop
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(0, 0, LANE_LEFT, H);
+    ctx.fillRect(LANE_RIGHT, 0, W - LANE_RIGHT, H);
+
+    // Scrolling lane dashes
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([18, 18]);
+    ctx.lineDashOffset = -distance;
+    ctx.beginPath();
+    ctx.moveTo(W / 2, 0);
+    ctx.lineTo(W / 2, H);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Gates
+    for (const g of gates) {
+      if (g.hit || g.y < -40 || g.y > H + 40) continue;
+      const gx = g.side === 'left' ? LANE_LEFT + 6 : W / 2 + 4;
+      const gw = W / 2 - LANE_LEFT - 10;
+      const isGood = g.op === 'add' || g.op === 'mul';
+      ctx.fillStyle = isGood ? 'rgba(37, 99, 235, 0.72)' : 'rgba(220, 38, 38, 0.72)';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(gx, g.y - 18, gw, 36, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 17px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(formatGate(g), gx + gw / 2, g.y);
+    }
+
+    // Enemies
+    for (const en of enemies) {
+      if (en.y < -50 || en.y > H + 50) continue;
+      const r = en.isBoss ? 28 : 18;
+      ctx.fillStyle = en.isBoss ? '#991b1b' : '#ef4444';
+      ctx.beginPath();
+      ctx.arc(en.x, en.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fecaca';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${en.isBoss ? 14 : 12}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${en.isBoss ? '👹 ' : ''}${en.hp}`, en.x, en.y);
+    }
+
+    // Bullets
+    ctx.fillStyle = '#fde047';
+    for (const b of bullets) {
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Blue Squad
+    const drawCount = Math.min(18, Math.max(0, squad));
+    for (let i = 0; i < drawCount; i++) {
+      const row = Math.floor(i / 5);
+      const col = (i % 5) - 2;
+      const sx = playerX + col * 11;
+      const sy = H - 62 + row * 11;
+      ctx.fillStyle = '#3b82f6';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#dbeafe';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+
+    // Squad count badge
+    ctx.fillStyle = '#1e3a8a';
+    ctx.beginPath();
+    ctx.roundRect(playerX - 22, H - 92, 44, 20, 10);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`👥 ${squad}`, playerX, H - 82);
+
+    // Progress bar at top
+    const pct = Math.min(1, distance / totalDistance);
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(40, 10, W - 80, 8);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(40, 10, (W - 80) * pct, 8);
+
+    if (popupTimer > 0 && popupText) {
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(popupText, W / 2, H / 2);
+    }
+  }
+
+  buildTrack();
+  rafId = requestAnimationFrame(step);
+}

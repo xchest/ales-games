@@ -1,0 +1,1008 @@
+import {
+  ANIMAL_FARMS,
+  BUILDINGS,
+  CROPS,
+  ITEMS,
+  RECIPES,
+  xpForNextLevel,
+} from '../data/catalog.ts';
+import {
+  getDayKey,
+  getWeekKey,
+  MAYOR_QUESTS,
+  WEEKLY_THEMES,
+} from '../data/events.ts';
+import type {
+  ActionResult,
+  DailyTask,
+  ExpansionZone,
+  HelicopterOrder,
+  MarketOffer,
+  PlacedBuilding,
+  TownshipState,
+  TrainCrate,
+} from './types';
+
+export const MAP_SIZE = 20;
+export const TOWNSHIP_SAVE_KEY = 'ales_games_township_v1';
+export const TOWNSHIP_SAVE_VERSION = 1;
+
+const CUSTOMERS = [
+  { name: 'Paní Nováková', avatar: '👩‍🌾' },
+  { name: 'Pekař Karel', avatar: '👨‍🍳' },
+  { name: 'Starosta Petr', avatar: '🧔' },
+  { name: 'Učitelka Eva', avatar: '👩‍🏫' },
+  { name: 'Zahradník Tomáš', avatar: '🧑‍🌾' },
+  { name: 'Cukrářka Lucka', avatar: '👩' },
+  { name: 'Strojvůdce Josef', avatar: '👮' },
+  { name: 'Sportovec Honza', avatar: '🏃' },
+];
+
+const TRAIN_MATERIAL_POOL = ['glass', 'brick', 'slab', 'nail', 'hammer', 'paint'];
+
+let uidCounter = 1;
+function nextUid(prefix: string): string {
+  uidCounter += 1;
+  return `${prefix}_${Date.now().toString(36)}_${uidCounter}`;
+}
+
+export function isWaterTile(x: number, _y: number): boolean {
+  return x >= 18;
+}
+
+export function isRailTile(x: number, y: number): boolean {
+  return y === 1 && x < 18;
+}
+
+export function getBarnUsed(state: TownshipState): number {
+  return Object.values(state.inventory).reduce((sum, count) => sum + Math.max(0, count), 0);
+}
+
+export function getPopulation(state: TownshipState): { current: number; cap: number } {
+  let current = 0;
+  let cap = 15; // Base town hall cap
+  for (const b of state.buildings) {
+    const def = BUILDINGS[b.defId];
+    if (!def) continue;
+    if (def.popProvided) current += def.popProvided;
+    if (def.popCapProvided) cap += def.popCapProvided;
+  }
+  return { current, cap };
+}
+
+export function getBarnUpgradeCost(upgradeLevel: number): { nail: number; hammer: number; paint: number } {
+  const amt = upgradeLevel + 1;
+  return { nail: amt, hammer: amt, paint: amt };
+}
+
+export function isTileUnlocked(state: TownshipState, x: number, y: number): boolean {
+  if (x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE) return false;
+  if (isWaterTile(x, y)) return false;
+  // Railway + station strip on y=0..2, x=2..14 is part of town infrastructure
+  if (x >= 3 && x <= 14 && y >= 2 && y <= 14) return true;
+  for (const zone of state.expansions) {
+    if (zone.unlocked && x >= zone.x1 && x <= zone.x2 && y >= zone.y1 && y <= zone.y2) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isTileOccupied(state: TownshipState, x: number, y: number, ignoreUid?: string): boolean {
+  if (isWaterTile(x, y) || isRailTile(x, y)) return true;
+  return state.buildings.some((b) => b.x === x && b.y === y && b.uid !== ignoreUid);
+}
+
+function addInventory(state: TownshipState, itemId: string, amount: number): boolean {
+  const used = getBarnUsed(state);
+  if (used + amount > state.barnCapacity) {
+    return false;
+  }
+  state.inventory[itemId] = (state.inventory[itemId] || 0) + amount;
+  return true;
+}
+
+function removeInventory(state: TownshipState, items: Record<string, number>): boolean {
+  for (const [id, needed] of Object.entries(items)) {
+    if ((state.inventory[id] || 0) < needed) {
+      return false;
+    }
+  }
+  for (const [id, needed] of Object.entries(items)) {
+    const next = (state.inventory[id] || 0) - needed;
+    if (next <= 0) {
+      delete state.inventory[id];
+    } else {
+      state.inventory[id] = next;
+    }
+  }
+  return true;
+}
+
+function grantXp(state: TownshipState, amount: number): number | undefined {
+  state.xp += amount;
+  let newLevel: number | undefined;
+  while (state.xp >= xpForNextLevel(state.level)) {
+    state.xp -= xpForNextLevel(state.level);
+    state.level += 1;
+    state.coins += 25 * state.level;
+    state.tcash += 3;
+    newLevel = state.level;
+  }
+  return newLevel;
+}
+
+function generateOrder(level: number, index: number, rng = Math.random): HelicopterOrder {
+  const unlockedItems = Object.values(ITEMS).filter(
+    (it) =>
+      it.unlockLevel <= level &&
+      (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
+  );
+  const itemCount = level >= 3 ? 3 : 2;
+  const items: Record<string, number> = {};
+  let baseValue = 0;
+
+  for (let i = 0; i < itemCount; i++) {
+    const pick = unlockedItems[Math.floor(rng() * unlockedItems.length)] ?? ITEMS.wheat;
+    const qty = pick.category === 'crop' ? 2 + Math.floor(rng() * 2) : 1 + (rng() > 0.7 ? 1 : 0);
+    items[pick.id] = (items[pick.id] || 0) + qty;
+    baseValue += pick.sellPrice * qty;
+  }
+
+  const cust = CUSTOMERS[(index + Math.floor(rng() * CUSTOMERS.length)) % CUSTOMERS.length];
+  return {
+    id: nextUid('ord'),
+    customerName: cust.name,
+    customerAvatar: cust.avatar,
+    items,
+    rewardCoins: Math.max(12, Math.round(baseValue * 1.45)),
+    rewardXp: Math.max(6, Math.round(baseValue * 0.55)),
+    cooldownUntil: null,
+  };
+}
+
+function generateTrainCrates(level: number, rng = Math.random): TrainCrate[] {
+  const pool = Object.values(ITEMS).filter(
+    (it) =>
+      it.unlockLevel <= level &&
+      (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
+  );
+  const crateCount = level >= 3 ? 4 : 3;
+  const crates: TrainCrate[] = [];
+  for (let i = 0; i < crateCount; i++) {
+    const pick = pool[Math.floor(rng() * pool.length)] ?? ITEMS.wheat;
+    const amount = pick.category === 'crop' ? 3 : 1;
+    crates.push({ itemId: pick.id, amount, filled: false });
+  }
+  return crates;
+}
+
+function generateDailyTasks(level: number): DailyTask[] {
+  return [
+    {
+      id: 'd_harvest',
+      kind: 'harvest',
+      label: 'Skliď políčka plodin',
+      target: 4 + Math.min(8, level),
+      progress: 0,
+      rewardCoins: 45 + level * 10,
+      rewardTcash: 2,
+      rewardStars: 15,
+      claimed: false,
+    },
+    {
+      id: 'd_match3',
+      kind: 'match3',
+      label: 'Vyhraj úrovně v Kostičkách',
+      target: 1,
+      progress: 0,
+      rewardCoins: 60 + level * 12,
+      rewardTcash: 2,
+      rewardStars: 20,
+      claimed: false,
+    },
+    {
+      id: 'd_runner',
+      kind: 'runner',
+      label: 'Dokonči vlnu Vojáci & Brány',
+      target: 1,
+      progress: 0,
+      rewardCoins: 65 + level * 12,
+      rewardTcash: 2,
+      rewardStars: 20,
+      claimed: false,
+    },
+  ];
+}
+
+function generateMarketOffers(level: number, rng = Math.random): MarketOffer[] {
+  const pool = Object.values(ITEMS).filter(
+    (it) => it.unlockLevel <= level && (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
+  );
+  const offers: MarketOffer[] = [];
+  for (let i = 0; i < 4; i++) {
+    const pick = pool[Math.floor(rng() * pool.length)] ?? ITEMS.wheat;
+    const amount = pick.category === 'crop' ? 3 : 2;
+    const priceCoins = Math.max(10, Math.round(pick.sellPrice * amount * 1.15));
+    offers.push({
+      id: nextUid('mkt'),
+      itemId: pick.id,
+      amount,
+      priceCoins,
+      bought: false,
+    });
+  }
+  return offers;
+}
+
+export function ensureTownshipDefaults(state: TownshipState, now = Date.now()): TownshipState {
+  if (typeof state.match3Level !== 'number') state.match3Level = 1;
+  if (typeof state.runnerStage !== 'number') state.runnerStage = 1;
+  if (!state.factoryLevels) state.factoryLevels = {};
+  if (!Array.isArray(state.completedQuests)) state.completedQuests = [];
+  if (!state.stats) {
+    state.stats = { cropsHarvested: 0, ordersCompleted: 0, trainsSent: 0, match3Wins: 0, runnerWins: 0 };
+  }
+  if (typeof state.stats.match3Wins !== 'number') state.stats.match3Wins = 0;
+  if (typeof state.stats.runnerWins !== 'number') state.stats.runnerWins = 0;
+
+  const dayKey = getDayKey(now);
+  if (state.dailyKey !== dayKey || !Array.isArray(state.dailyTasks) || state.dailyTasks.length === 0) {
+    state.dailyKey = dayKey;
+    state.dailyTasks = generateDailyTasks(state.level);
+  }
+
+  const { weekKey, themeIndex } = getWeekKey(now);
+  if (!state.weeklyEvent || state.weeklyEvent.weekKey !== weekKey) {
+    state.weeklyEvent = {
+      weekKey,
+      themeId: WEEKLY_THEMES[themeIndex].id,
+      points: 0,
+      claimedTiers: [],
+    };
+  }
+
+  if (!Array.isArray(state.marketOffers) || state.marketOffers.length === 0) {
+    state.marketOffers = generateMarketOffers(state.level);
+    state.marketRefreshAt = now + 180_000;
+  }
+  if (typeof state.marketRefreshAt !== 'number') {
+    state.marketRefreshAt = now + 180_000;
+  }
+
+  return state;
+}
+
+export function createInitialTownshipState(now = Date.now()): TownshipState {
+  const expansions: ExpansionZone[] = [
+    { id: 'west', label: 'Západní louka', x1: 0, y1: 2, x2: 2, y2: 14, costCoins: 180, unlocked: false },
+    { id: 'east', label: 'Říční břeh', x1: 15, y1: 2, x2: 17, y2: 14, costCoins: 220, unlocked: false },
+    { id: 'south_w', label: 'Jihozápadní pole', x1: 0, y1: 15, x2: 8, y2: 19, costCoins: 300, unlocked: false },
+    { id: 'south_e', label: 'Jihovýchodní háj', x1: 9, y1: 15, x2: 17, y2: 19, costCoins: 350, unlocked: false },
+  ];
+
+  const buildings: PlacedBuilding[] = [
+    { uid: 'b_station', defId: 'station', x: 7, y: 2 },
+    { uid: 'b_barn', defId: 'barn', x: 5, y: 4 },
+    { uid: 'b_helipad', defId: 'helipad', x: 11, y: 4 },
+    {
+      uid: 'b_feed',
+      defId: 'feed_mill',
+      x: 5,
+      y: 6,
+      factory: { queue: [], finished: [], maxSlots: 3 },
+    },
+    {
+      uid: 'b_bakery',
+      defId: 'bakery',
+      x: 7,
+      y: 6,
+      factory: { queue: [], finished: [], maxSlots: 3 },
+    },
+    {
+      uid: 'b_cowshed',
+      defId: 'cowshed',
+      x: 5,
+      y: 8,
+      animalFarm: {
+        slots: [
+          { state: 'ready', readyAt: now },
+          { state: 'hungry', readyAt: null },
+          { state: 'hungry', readyAt: null },
+        ],
+      },
+    },
+    { uid: 'b_cottage1', defId: 'cottage', x: 11, y: 6 },
+    { uid: 'b_cottage2', defId: 'cottage', x: 12, y: 6 },
+    // Roads
+    { uid: 'b_road1', defId: 'road', x: 8, y: 4 },
+    { uid: 'b_road2', defId: 'road', x: 8, y: 5 },
+    { uid: 'b_road3', defId: 'road', x: 8, y: 6 },
+    { uid: 'b_road4', defId: 'road', x: 9, y: 6 },
+    { uid: 'b_road5', defId: 'road', x: 10, y: 6 },
+    // Trees
+    { uid: 'b_tree1', defId: 'tree', x: 13, y: 4 },
+    { uid: 'b_tree2', defId: 'tree', x: 13, y: 9 },
+    { uid: 'b_tree3', defId: 'tree', x: 4, y: 11 },
+    // 6 initial fields (3 ripe wheat, 3 empty)
+    { uid: 'b_field1', defId: 'field', x: 8, y: 9, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
+    { uid: 'b_field2', defId: 'field', x: 9, y: 9, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
+    { uid: 'b_field3', defId: 'field', x: 10, y: 9, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
+    { uid: 'b_field4', defId: 'field', x: 8, y: 10, field: { cropId: null, plantedAt: null, readyAt: null } },
+    { uid: 'b_field5', defId: 'field', x: 9, y: 10, field: { cropId: null, plantedAt: null, readyAt: null } },
+    { uid: 'b_field6', defId: 'field', x: 10, y: 10, field: { cropId: null, plantedAt: null, readyAt: null } },
+  ];
+
+  const orders: HelicopterOrder[] = Array.from({ length: 6 }, (_, i) => generateOrder(1, i));
+  // Ensure first order is immediately completable or easy (wheat + bread/milk)
+  orders[0] = {
+    id: nextUid('ord'),
+    customerName: 'Pekař Karel',
+    customerAvatar: '👨‍🍳',
+    items: { wheat: 4, milk: 1 },
+    rewardCoins: 38,
+    rewardXp: 15,
+    cooldownUntil: null,
+  };
+
+  return {
+    version: TOWNSHIP_SAVE_VERSION,
+    townName: 'Alešov',
+    level: 1,
+    xp: 0,
+    coins: 150,
+    tcash: 15,
+    barnCapacity: 50,
+    barnUpgradeLevel: 0,
+    inventory: {
+      wheat: 4,
+      corn: 2,
+      cow_feed: 2,
+      bread: 1,
+    },
+    buildings,
+    orders,
+    heliFlightUntil: null,
+    train: {
+      status: 'arrived',
+      crates: [
+        { itemId: 'wheat', amount: 3, filled: false },
+        { itemId: 'corn', amount: 2, filled: false },
+        { itemId: 'bread', amount: 1, filled: false },
+      ],
+      returnAt: null,
+      tripsCompleted: 0,
+    },
+    expansions,
+    lastBonusChestAt: null,
+    match3Level: 1,
+    runnerStage: 1,
+    factoryLevels: {},
+    completedQuests: [],
+    dailyKey: getDayKey(now),
+    dailyTasks: generateDailyTasks(1),
+    weeklyEvent: {
+      weekKey: getWeekKey(now).weekKey,
+      themeId: WEEKLY_THEMES[getWeekKey(now).themeIndex].id,
+      points: 0,
+      claimedTiers: [],
+    },
+    marketOffers: generateMarketOffers(1),
+    marketRefreshAt: now + 180_000,
+    stats: {
+      cropsHarvested: 0,
+      ordersCompleted: 0,
+      trainsSent: 0,
+      match3Wins: 0,
+      runnerWins: 0,
+    },
+  };
+}
+
+export function tickTownship(state: TownshipState, now = Date.now(), rng = Math.random): void {
+  ensureTownshipDefaults(state, now);
+  // Update factories
+  for (const b of state.buildings) {
+    if (b.factory && b.factory.queue.length > 0) {
+      while (b.factory.queue.length > 0 && b.factory.queue[0].finishAt <= now) {
+        const done = b.factory.queue.shift()!;
+        const recipe = RECIPES.find((r) => r.id === done.recipeId);
+        if (recipe) {
+          for (let i = 0; i < recipe.outputAmount; i++) {
+            b.factory.finished.push(recipe.outputItem);
+          }
+        }
+        // Adjust next job start time if it was queued behind
+        if (b.factory.queue.length > 0) {
+          const nextJob = b.factory.queue[0];
+          const nextRecipe = RECIPES.find((r) => r.id === nextJob.recipeId);
+          if (nextRecipe && nextJob.startedAt > done.finishAt) {
+            // already scheduled sequentially
+          }
+        }
+      }
+    }
+
+    if (b.animalFarm) {
+      for (const slot of b.animalFarm.slots) {
+        if (slot.state === 'producing' && slot.readyAt !== null && slot.readyAt <= now) {
+          slot.state = 'ready';
+        }
+      }
+    }
+  }
+
+  // Update helicopter cooldowns
+  for (let i = 0; i < state.orders.length; i++) {
+    const ord = state.orders[i];
+    if (ord.cooldownUntil !== null && ord.cooldownUntil <= now) {
+      state.orders[i] = generateOrder(state.level, i, rng);
+    }
+  }
+
+  if (state.heliFlightUntil !== null && state.heliFlightUntil <= now) {
+    state.heliFlightUntil = null;
+  }
+
+  // Update train arrival
+  if (state.train.status === 'traveling' && state.train.returnAt !== null && state.train.returnAt <= now) {
+    state.train.status = 'arrived';
+    state.train.returnAt = null;
+    state.train.crates = generateTrainCrates(state.level, rng);
+  }
+
+  // Refresh city market every 3 minutes
+  if (state.marketRefreshAt <= now) {
+    state.marketOffers = generateMarketOffers(state.level, rng);
+    state.marketRefreshAt = now + 180_000;
+  }
+}
+
+export function plantCrop(state: TownshipState, fieldUid: string, cropId: string, now = Date.now()): ActionResult {
+  const b = state.buildings.find((x) => x.uid === fieldUid && x.defId === 'field');
+  if (!b || !b.field) return { ok: false, message: 'Pole nenalezeno.' };
+  if (b.field.cropId !== null) return { ok: false, message: 'Pole už je oseté.' };
+
+  const crop = CROPS.find((c) => c.id === cropId);
+  if (!crop) return { ok: false, message: 'Neznámá plodina.' };
+  if (state.level < crop.unlockLevel) {
+    return { ok: false, message: `Odemkne se na úrovni ${crop.unlockLevel}.` };
+  }
+  if (state.coins < crop.plantCost) {
+    return { ok: false, message: 'Nedostatek mincí na osivo.' };
+  }
+
+  state.coins -= crop.plantCost;
+  b.field.cropId = crop.id;
+  b.field.plantedAt = now;
+  b.field.readyAt = now + crop.growTimeSec * 1000;
+  return { ok: true };
+}
+
+export function harvestField(state: TownshipState, fieldUid: string, now = Date.now()): ActionResult {
+  const b = state.buildings.find((x) => x.uid === fieldUid && x.defId === 'field');
+  if (!b || !b.field || !b.field.cropId || b.field.readyAt === null) {
+    return { ok: false, message: 'Pole není připravené ke sklizni.' };
+  }
+  if (b.field.readyAt > now) {
+    return { ok: false, message: 'Plodina ještě roste.' };
+  }
+
+  const crop = CROPS.find((c) => c.id === b.field!.cropId);
+  if (!crop) return { ok: false, message: 'Neznámá plodina.' };
+
+  if (!addInventory(state, crop.id, crop.harvestAmount)) {
+    return { ok: false, message: 'Stodola je plná! Prodej zboží nebo ji vylepši.' };
+  }
+
+  const item = ITEMS[crop.id];
+  const leveledUp = grantXp(state, item.xpOnCollect);
+  b.field.cropId = null;
+  b.field.plantedAt = null;
+  b.field.readyAt = null;
+  state.stats.cropsHarvested += 1;
+  incrementDailyTask(state, 'harvest', 1);
+  addEventStars(state, 3);
+
+  return {
+    ok: true,
+    leveledUp,
+    rewardSummary: `+${crop.harvestAmount} ${crop.icon}`,
+  };
+}
+
+export function craftRecipe(state: TownshipState, factoryUid: string, recipeId: string, now = Date.now()): ActionResult {
+  const b = state.buildings.find((x) => x.uid === factoryUid);
+  if (!b || !b.factory) return { ok: false, message: 'Továrna nenalezena.' };
+
+  const recipe = RECIPES.find((r) => r.id === recipeId && r.factoryId === b.defId);
+  if (!recipe) return { ok: false, message: 'Neznámý recept.' };
+  if (state.level < recipe.unlockLevel) {
+    return { ok: false, message: `Recept se odemkne na úrovni ${recipe.unlockLevel}.` };
+  }
+  if (b.factory.queue.length >= b.factory.maxSlots) {
+    return { ok: false, message: 'Fronta výroby je plná.' };
+  }
+  if (!removeInventory(state, recipe.ingredients)) {
+    return { ok: false, message: 'Chybí suroviny ve stodole.' };
+  }
+
+  const fLevel = state.factoryLevels?.[b.uid] ?? 1;
+  const speedMult = Math.max(0.55, 1 - (fLevel - 1) * 0.1);
+  const lastFinish =
+    b.factory.queue.length > 0 ? b.factory.queue[b.factory.queue.length - 1].finishAt : now;
+  const startedAt = Math.max(now, lastFinish);
+  const finishAt = startedAt + Math.round(recipe.craftTimeSec * 1000 * speedMult);
+  b.factory.queue.push({ recipeId: recipe.id, startedAt, finishAt });
+  return { ok: true };
+}
+
+export function collectFactoryItem(state: TownshipState, factoryUid: string, index = 0): ActionResult {
+  const b = state.buildings.find((x) => x.uid === factoryUid);
+  if (!b || !b.factory || b.factory.finished.length === 0) {
+    return { ok: false, message: 'Nic není hotové.' };
+  }
+  const itemId = b.factory.finished[index];
+  if (!itemId) return { ok: false, message: 'Položka nenalezena.' };
+
+  if (!addInventory(state, itemId, 1)) {
+    return { ok: false, message: 'Stodola je plná!' };
+  }
+  b.factory.finished.splice(index, 1);
+  const item = ITEMS[itemId];
+  const leveledUp = item ? grantXp(state, item.xpOnCollect) : undefined;
+  return { ok: true, leveledUp, rewardSummary: `+1 ${item?.icon ?? ''}` };
+}
+
+export function speedUpFactory(state: TownshipState, factoryUid: string, now = Date.now()): ActionResult {
+  const b = state.buildings.find((x) => x.uid === factoryUid);
+  if (!b || !b.factory || b.factory.queue.length === 0) {
+    return { ok: false, message: 'Fronta je prázdná.' };
+  }
+  if (state.tcash < 1) return { ok: false, message: 'Nedostatek T-Cash.' };
+
+  state.tcash -= 1;
+  const first = b.factory.queue.shift()!;
+  const recipe = RECIPES.find((r) => r.id === first.recipeId);
+  if (recipe) {
+    for (let i = 0; i < recipe.outputAmount; i++) {
+      b.factory.finished.push(recipe.outputItem);
+    }
+  }
+  // Shift remaining queue forward
+  let cursor = now;
+  for (const job of b.factory.queue) {
+    const r = RECIPES.find((rec) => rec.id === job.recipeId);
+    const dur = (r?.craftTimeSec ?? 20) * 1000;
+    job.startedAt = cursor;
+    job.finishAt = cursor + dur;
+    cursor = job.finishAt;
+  }
+  return { ok: true };
+}
+
+export function unlockFactorySlot(state: TownshipState, factoryUid: string): ActionResult {
+  const b = state.buildings.find((x) => x.uid === factoryUid);
+  if (!b || !b.factory) return { ok: false, message: 'Továrna nenalezena.' };
+  if (b.factory.maxSlots >= 6) return { ok: false, message: 'Maximum slotů dosaženo.' };
+  if (state.tcash < 3) return { ok: false, message: 'Potřebuješ 3 T-Cash.' };
+  state.tcash -= 3;
+  b.factory.maxSlots += 1;
+  return { ok: true };
+}
+
+export function feedAnimal(state: TownshipState, farmUid: string, slotIndex: number, now = Date.now()): ActionResult {
+  const b = state.buildings.find((x) => x.uid === farmUid);
+  const def = b ? ANIMAL_FARMS[b.defId] : undefined;
+  if (!b || !b.animalFarm || !def) return { ok: false, message: 'Farma nenalezena.' };
+  const slot = b.animalFarm.slots[slotIndex];
+  if (!slot || slot.state !== 'hungry') return { ok: false, message: 'Zvíře teď nepotřebuje krmit.' };
+  if (!removeInventory(state, { [def.feedItem]: 1 })) {
+    return { ok: false, message: `Chybí ${ITEMS[def.feedItem]?.name ?? 'krmivo'}. Vyrob ho ve Výrobně krmiv.` };
+  }
+  slot.state = 'producing';
+  slot.readyAt = now + def.cycleTimeSec * 1000;
+  return { ok: true };
+}
+
+export function collectAnimal(state: TownshipState, farmUid: string, slotIndex: number): ActionResult {
+  const b = state.buildings.find((x) => x.uid === farmUid);
+  const def = b ? ANIMAL_FARMS[b.defId] : undefined;
+  if (!b || !b.animalFarm || !def) return { ok: false, message: 'Farma nenalezena.' };
+  const slot = b.animalFarm.slots[slotIndex];
+  if (!slot || slot.state !== 'ready') return { ok: false, message: 'Ještě není připraveno.' };
+  if (!addInventory(state, def.outputItem, def.outputAmount)) {
+    return { ok: false, message: 'Stodola je plná!' };
+  }
+  slot.state = 'hungry';
+  slot.readyAt = null;
+  const item = ITEMS[def.outputItem];
+  const leveledUp = item ? grantXp(state, item.xpOnCollect) : undefined;
+  return { ok: true, leveledUp, rewardSummary: `+${def.outputAmount} ${item?.icon ?? ''}` };
+}
+
+export function canFulfillOrder(state: TownshipState, order: HelicopterOrder): boolean {
+  if (order.cooldownUntil !== null) return false;
+  return Object.entries(order.items).every(([id, qty]) => (state.inventory[id] || 0) >= qty);
+}
+
+export function fulfillOrder(state: TownshipState, orderId: string, now = Date.now(), rng = Math.random): ActionResult {
+  const idx = state.orders.findIndex((o) => o.id === orderId);
+  if (idx === -1) return { ok: false, message: 'Zakázka nenalezena.' };
+  const order = state.orders[idx];
+  if (!removeInventory(state, order.items)) {
+    return { ok: false, message: 'Chybí zboží ve stodole.' };
+  }
+
+  state.coins += order.rewardCoins;
+  const leveledUp = grantXp(state, order.rewardXp);
+  state.stats.ordersCompleted += 1;
+  incrementDailyTask(state, 'order', 1);
+  addEventStars(state, 10);
+  state.heliFlightUntil = now + 4500;
+  state.orders[idx] = generateOrder(state.level, idx, rng);
+
+  return {
+    ok: true,
+    leveledUp,
+    rewardSummary: `+${order.rewardCoins} 🪙 +${order.rewardXp} XP`,
+  };
+}
+
+export function trashOrder(state: TownshipState, orderId: string, now = Date.now()): ActionResult {
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order) return { ok: false, message: 'Zakázka nenalezena.' };
+  order.cooldownUntil = now + 30000;
+  return { ok: true };
+}
+
+export function fillTrainCrate(state: TownshipState, crateIndex: number): ActionResult {
+  if (state.train.status !== 'arrived') return { ok: false, message: 'Vlak je právě na cestě.' };
+  const crate = state.train.crates[crateIndex];
+  if (!crate || crate.filled) return { ok: false, message: 'Vagón je už naložený.' };
+  if (!removeInventory(state, { [crate.itemId]: crate.amount })) {
+    return { ok: false, message: 'Chybí zboží ve stodole.' };
+  }
+  crate.filled = true;
+  const item = ITEMS[crate.itemId];
+  const xpGain = Math.max(5, Math.round((item?.sellPrice ?? 5) * crate.amount * 0.4));
+  const leveledUp = grantXp(state, xpGain);
+  return { ok: true, leveledUp, rewardSummary: `+${xpGain} XP` };
+}
+
+export function sendTrain(state: TownshipState, now = Date.now(), rng = Math.random): ActionResult {
+  if (state.train.status !== 'arrived') return { ok: false, message: 'Vlak už jede.' };
+  if (!state.train.crates.every((c) => c.filled)) {
+    return { ok: false, message: 'Nejdřív nalož všechny vagóny.' };
+  }
+
+  // Grant rare building materials & barn tools immediately into barn (or overflow-safe up to barn limit,
+  // if barn is full we still allow at least 1 emergency slot or warn? In Township, train gifts go to barn!)
+  const giftCount = 3 + (rng() > 0.5 ? 1 : 0);
+  const rewards: string[] = [];
+  for (let i = 0; i < giftCount; i++) {
+    const matId = TRAIN_MATERIAL_POOL[Math.floor(rng() * TRAIN_MATERIAL_POOL.length)];
+    // Give directly to inventory so train reward is never lost even if barn was near full
+    state.inventory[matId] = (state.inventory[matId] || 0) + 1;
+    rewards.push(ITEMS[matId].icon);
+  }
+
+  state.train.status = 'traveling';
+  state.train.returnAt = now + 75000;
+  state.train.tripsCompleted += 1;
+  state.stats.trainsSent += 1;
+  addEventStars(state, 18);
+
+  return {
+    ok: true,
+    rewardSummary: `Vlak vyjel! Přivezl: ${rewards.join(' ')}`,
+  };
+}
+
+export function speedUpTrain(state: TownshipState, now = Date.now(), rng = Math.random): ActionResult {
+  if (state.train.status !== 'traveling') return { ok: false, message: 'Vlak je už ve stanici.' };
+  if (state.tcash < 2) return { ok: false, message: 'Potřebuješ 2 T-Cash.' };
+  state.tcash -= 2;
+  state.train.status = 'arrived';
+  state.train.returnAt = null;
+  state.train.crates = generateTrainCrates(state.level, rng);
+  void now;
+  return { ok: true };
+}
+
+export function upgradeBarn(state: TownshipState): ActionResult {
+  const cost = getBarnUpgradeCost(state.barnUpgradeLevel);
+  if (!removeInventory(state, cost)) {
+    return { ok: false, message: 'Chybí nářadí z vlaku (hřebíky, kladivo, barva).' };
+  }
+  state.barnUpgradeLevel += 1;
+  state.barnCapacity += 15;
+  const leveledUp = grantXp(state, 20);
+  return { ok: true, leveledUp, rewardSummary: `Kapacita stodoly: ${state.barnCapacity}` };
+}
+
+export function sellItem(state: TownshipState, itemId: string, amount = 1): ActionResult {
+  const item = ITEMS[itemId];
+  if (!item) return { ok: false, message: 'Neznámá položka.' };
+  if (!removeInventory(state, { [itemId]: amount })) {
+    return { ok: false, message: 'Nedostatek kusů ve stodole.' };
+  }
+  const gained = item.sellPrice * amount;
+  state.coins += gained;
+  return { ok: true, rewardSummary: `+${gained} 🪙` };
+}
+
+export function buyBuilding(state: TownshipState, defId: string, x: number, y: number, now = Date.now()): ActionResult {
+  const def = BUILDINGS[defId];
+  if (!def) return { ok: false, message: 'Neznámá stavba.' };
+  if (state.level < def.unlockLevel) {
+    return { ok: false, message: `Odemkne se na úrovni ${def.unlockLevel}.` };
+  }
+
+  const currentCount = state.buildings.filter((b) => b.defId === defId).length;
+  if (currentCount >= def.maxCount) {
+    return { ok: false, message: `Dosáhl jsi maxima (${def.maxCount}) pro tuto stavbu.` };
+  }
+
+  const pop = getPopulation(state);
+  if (def.popRequired && pop.current < def.popRequired) {
+    return { ok: false, message: `Vyžaduje ${def.popRequired} obyvatel (máš ${pop.current}). Postav domy!` };
+  }
+  if (def.popProvided && pop.current + def.popProvided > pop.cap) {
+    return { ok: false, message: `Limit populace (${pop.cap}) dosažen! Postav obecní budovu (Kavárna/Škola).` };
+  }
+
+  if (!isTileUnlocked(state, x, y)) {
+    return { ok: false, message: 'Toto políčko ještě není odemčené.' };
+  }
+  if (isTileOccupied(state, x, y)) {
+    return { ok: false, message: 'Na tomto místě už něco stojí.' };
+  }
+  if (state.coins < def.costCoins) {
+    return { ok: false, message: 'Nedostatek mincí.' };
+  }
+  if (def.costMaterials && !removeInventory(state, def.costMaterials)) {
+    return { ok: false, message: 'Chybí stavební materiál z vlaku (sklo/cihla/deska).' };
+  }
+
+  state.coins -= def.costCoins;
+  const placed: PlacedBuilding = {
+    uid: nextUid('b'),
+    defId,
+    x,
+    y,
+  };
+
+  if (def.kind === 'field') {
+    placed.field = { cropId: null, plantedAt: null, readyAt: null };
+  } else if (def.kind === 'factory') {
+    placed.factory = { queue: [], finished: [], maxSlots: 3 };
+  } else if (def.kind === 'animal_farm') {
+    placed.animalFarm = {
+      slots: [
+        { state: 'hungry', readyAt: null },
+        { state: 'hungry', readyAt: null },
+        { state: 'hungry', readyAt: null },
+      ],
+    };
+  }
+
+  state.buildings.push(placed);
+  const xpGain = def.kind === 'decor' ? 2 : 12;
+  const leveledUp = grantXp(state, xpGain);
+  void now;
+
+  return { ok: true, leveledUp, rewardSummary: `${def.icon} ${def.name} postaveno!` };
+}
+
+export function moveBuilding(state: TownshipState, uid: string, newX: number, newY: number): ActionResult {
+  const b = state.buildings.find((item) => item.uid === uid);
+  if (!b) return { ok: false, message: 'Stavba nenalezena.' };
+  const def = BUILDINGS[b.defId];
+  if (!def?.movable) return { ok: false, message: 'Tuto stavbu nelze přesunout.' };
+  if (!isTileUnlocked(state, newX, newY) || isTileOccupied(state, newX, newY, uid)) {
+    return { ok: false, message: 'Sem nelze stavbu přesunout.' };
+  }
+  b.x = newX;
+  b.y = newY;
+  return { ok: true };
+}
+
+export function removeBuilding(state: TownshipState, uid: string): ActionResult {
+  const idx = state.buildings.findIndex((b) => b.uid === uid);
+  if (idx === -1) return { ok: false, message: 'Stavba nenalezena.' };
+  const b = state.buildings[idx];
+  const def = BUILDINGS[b.defId];
+  if (!def?.removable) return { ok: false, message: 'Tuto stavbu nelze zbourat.' };
+
+  const refund = Math.floor(def.costCoins * 0.5);
+  state.coins += refund;
+  state.buildings.splice(idx, 1);
+  return { ok: true, rewardSummary: `+${refund} 🪙` };
+}
+
+export function unlockExpansion(state: TownshipState, zoneId: string): ActionResult {
+  const zone = state.expansions.find((z) => z.id === zoneId);
+  if (!zone) return { ok: false, message: 'Zóna nenalezena.' };
+  if (zone.unlocked) return { ok: false, message: 'Už je odemčeno.' };
+  if (state.coins < zone.costCoins) return { ok: false, message: 'Nedostatek mincí.' };
+  state.coins -= zone.costCoins;
+  zone.unlocked = true;
+  const leveledUp = grantXp(state, 25);
+  return { ok: true, leveledUp, rewardSummary: `Odemčeno: ${zone.label}!` };
+}
+
+export function claimBonusChest(state: TownshipState, now = Date.now()): ActionResult {
+  const cooldownMs = 5 * 60 * 1000;
+  if (state.lastBonusChestAt !== null && now - state.lastBonusChestAt < cooldownMs) {
+    const leftSec = Math.ceil((cooldownMs - (now - state.lastBonusChestAt)) / 1000);
+    return { ok: false, message: `Další truhla za ${leftSec} s.` };
+  }
+  state.lastBonusChestAt = now;
+  state.coins += 40;
+  state.tcash += 2;
+  return { ok: true, rewardSummary: '+40 🪙 +2 💵' };
+}
+
+function incrementDailyTask(state: TownshipState, kind: DailyTask['kind'], amount: number): void {
+  if (!Array.isArray(state.dailyTasks)) return;
+  for (const t of state.dailyTasks) {
+    if (t.kind === kind && !t.claimed) {
+      t.progress = Math.min(t.target, t.progress + amount);
+    }
+  }
+}
+
+function addEventStars(state: TownshipState, stars: number): void {
+  if (!state.weeklyEvent) return;
+  state.weeklyEvent.points += stars;
+}
+
+export function getFactoryUpgradeCost(currentLevel: number): number {
+  return 80 * currentLevel;
+}
+
+export function upgradeFactory(state: TownshipState, factoryUid: string): ActionResult {
+  ensureTownshipDefaults(state);
+  const b = state.buildings.find((x) => x.uid === factoryUid && x.factory);
+  if (!b) return { ok: false, message: 'Továrna nenalezena.' };
+  const cur = state.factoryLevels[factoryUid] ?? 1;
+  if (cur >= 5) return { ok: false, message: 'Továrna je na maximální úrovni 5.' };
+  const cost = getFactoryUpgradeCost(cur);
+  if (state.coins < cost) return { ok: false, message: `Potřebuješ ${cost} 🪙.` };
+  state.coins -= cost;
+  state.factoryLevels[factoryUid] = cur + 1;
+  const leveledUp = grantXp(state, 18 * cur);
+  return { ok: true, leveledUp, rewardSummary: `Továrna vylepšena na Úroveň ${cur + 1} (-10 % času)!` };
+}
+
+export function getCurrentMayorQuest(state: TownshipState) {
+  const completed = state.completedQuests ?? [];
+  return MAYOR_QUESTS.find((q) => !completed.includes(q.id)) ?? null;
+}
+
+export function claimMayorQuest(state: TownshipState, questId: string): ActionResult {
+  ensureTownshipDefaults(state);
+  const q = MAYOR_QUESTS.find((item) => item.id === questId);
+  if (!q) return { ok: false, message: 'Úkol nenalezen.' };
+  if (state.completedQuests.includes(q.id)) return { ok: false, message: 'Úkol už byl splněn.' };
+  if (q.progress(state) < q.target) return { ok: false, message: 'Úkol ještě není dokončen.' };
+
+  state.completedQuests.push(q.id);
+  state.coins += q.rewardCoins;
+  state.tcash += q.rewardTcash;
+  const leveledUp = grantXp(state, 20);
+  return { ok: true, leveledUp, rewardSummary: `🎖️ ${q.title}: +${q.rewardCoins} 🪙 +${q.rewardTcash} 💵` };
+}
+
+export function claimDailyTask(state: TownshipState, taskId: string, now = Date.now()): ActionResult {
+  ensureTownshipDefaults(state, now);
+  const task = state.dailyTasks.find((t) => t.id === taskId);
+  if (!task) return { ok: false, message: 'Úkol nenalezen.' };
+  if (task.claimed) return { ok: false, message: 'Odměna už byla vyzvednuta.' };
+  if (task.progress < task.target) return { ok: false, message: 'Úkol ještě není splněn.' };
+
+  task.claimed = true;
+  state.coins += task.rewardCoins;
+  state.tcash += task.rewardTcash;
+  addEventStars(state, task.rewardStars);
+  return {
+    ok: true,
+    rewardSummary: `+${task.rewardCoins} 🪙 +${task.rewardTcash} 💵 +${task.rewardStars} ⭐`,
+  };
+}
+
+export function claimWeeklyMilestone(state: TownshipState, tierIndex: number, now = Date.now()): ActionResult {
+  ensureTownshipDefaults(state, now);
+  const theme = WEEKLY_THEMES.find((t) => t.id === state.weeklyEvent.themeId) ?? WEEKLY_THEMES[0];
+  const tier = theme.milestones[tierIndex];
+  if (!tier) return { ok: false, message: 'Milník nenalezen.' };
+  if (state.weeklyEvent.claimedTiers.includes(tierIndex)) return { ok: false, message: 'Už vyzvednuto.' };
+  if (state.weeklyEvent.points < tier.points) return { ok: false, message: 'Nedostatek hvězd eventu.' };
+
+  state.weeklyEvent.claimedTiers.push(tierIndex);
+  state.coins += tier.coins;
+  state.tcash += tier.tcash;
+  let matText = '';
+  if (tier.material && ITEMS[tier.material]) {
+    state.inventory[tier.material] = (state.inventory[tier.material] || 0) + 1;
+    matText = ` +1 ${ITEMS[tier.material].icon}`;
+  }
+  return { ok: true, rewardSummary: `🏆 +${tier.coins} 🪙 +${tier.tcash} 💵${matText}` };
+}
+
+export function buyMarketOffer(state: TownshipState, offerId: string, now = Date.now()): ActionResult {
+  ensureTownshipDefaults(state, now);
+  const offer = state.marketOffers.find((o) => o.id === offerId);
+  if (!offer) return { ok: false, message: 'Nabídka nenalezena.' };
+  if (offer.bought) return { ok: false, message: 'Už koupeno.' };
+  if (state.coins < offer.priceCoins) return { ok: false, message: 'Nedostatek mincí.' };
+  if (!addInventory(state, offer.itemId, offer.amount)) {
+    return { ok: false, message: 'Stodola je plná!' };
+  }
+  state.coins -= offer.priceCoins;
+  offer.bought = true;
+  const it = ITEMS[offer.itemId];
+  return { ok: true, rewardSummary: `Koupeno ${offer.amount}× ${it?.icon ?? ''}` };
+}
+
+export function refreshMarketEarly(state: TownshipState, now = Date.now(), rng = Math.random): ActionResult {
+  ensureTownshipDefaults(state, now);
+  if (state.tcash < 1) return { ok: false, message: 'Potřebuješ 1 💵.' };
+  state.tcash -= 1;
+  state.marketOffers = generateMarketOffers(state.level, rng);
+  state.marketRefreshAt = now + 180_000;
+  return { ok: true, rewardSummary: '🛒 Trh obnoven!' };
+}
+
+export function recordMatch3Win(state: TownshipState, now = Date.now()): ActionResult {
+  ensureTownshipDefaults(state, now);
+  const lvl = state.match3Level;
+  const rewardCoins = 45 + lvl * 15;
+  const rewardTcash = 2;
+  const stars = 25;
+
+  state.coins += rewardCoins;
+  state.tcash += rewardTcash;
+  state.match3Level += 1;
+  state.stats.match3Wins += 1;
+  incrementDailyTask(state, 'match3', 1);
+  addEventStars(state, stars);
+  const leveledUp = grantXp(state, 14 + lvl * 4);
+
+  return {
+    ok: true,
+    leveledUp,
+    rewardSummary: `🧩 Výhra Lvl ${lvl}! +${rewardCoins} 🪙 +${rewardTcash} 💵 +${stars} ⭐`,
+  };
+}
+
+export function recordRunnerWin(state: TownshipState, now = Date.now(), rng = Math.random): ActionResult {
+  ensureTownshipDefaults(state, now);
+  const stage = state.runnerStage;
+  const rewardCoins = 50 + stage * 18;
+  const rewardTcash = 1;
+  const stars = 30;
+  const matCount = stage >= 3 ? 2 : 1;
+  const matIcons: string[] = [];
+
+  for (let i = 0; i < matCount; i++) {
+    const matId = TRAIN_MATERIAL_POOL[Math.floor(rng() * TRAIN_MATERIAL_POOL.length)];
+    state.inventory[matId] = (state.inventory[matId] || 0) + 1;
+    matIcons.push(ITEMS[matId].icon);
+  }
+
+  state.coins += rewardCoins;
+  state.tcash += rewardTcash;
+  state.runnerStage += 1;
+  state.stats.runnerWins += 1;
+  incrementDailyTask(state, 'runner', 1);
+  addEventStars(state, stars);
+  const leveledUp = grantXp(state, 16 + stage * 5);
+
+  return {
+    ok: true,
+    leveledUp,
+    rewardSummary: `⚔️ Vlna ${stage} dobyta! +${rewardCoins} 🪙 +${rewardTcash} 💵 ${matIcons.join(' ')} +${stars} ⭐`,
+  };
+}
