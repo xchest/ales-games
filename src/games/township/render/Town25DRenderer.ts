@@ -75,6 +75,7 @@ export class Town25DRenderer {
 
   private sprites = new Map<string, HTMLImageElement>();
   private grassPattern: CanvasPattern | null = null;
+  private waterPattern: CanvasPattern | null = null;
 
   constructor(canvas: HTMLCanvasElement, callbacks: IsoCallbacks) {
     this.canvas = canvas;
@@ -102,6 +103,12 @@ export class Town25DRenderer {
     grass.src = './sprites/grass_tile.jpg';
     grass.onload = () => {
       this.grassPattern = this.ctx.createPattern(grass, 'repeat');
+    };
+
+    const water = new Image();
+    water.src = './sprites/water_tile.jpg';
+    water.onload = () => {
+      this.waterPattern = this.ctx.createPattern(water, 'repeat');
     };
   }
 
@@ -339,24 +346,15 @@ export class Town25DRenderer {
     ctx.fillStyle = this.grassPattern ?? '#68b85d';
     ctx.fill();
 
-    // 2. Water river (x >= 26), sandy bank (x = 25), railway (y = 7), and locked forest tint
+    // 2. Continuous painterly river (x >= 26) with scrolling water texture & sandy shoreline
+    this.drawRiver(ctx, t);
+
+    // 2b. Railway (y = 7), locked forest tint, and optional build grid
     const showGrid = Boolean(opts.buildDefId || opts.moveUid);
     for (let y = 0; y < MAP_SIZE; y++) {
       for (let x = 0; x < MAP_SIZE; x++) {
-        if (isWaterTile(x, y)) {
-          const wave = Math.sin(t * 2.0 + x * 0.8 + y * 0.6) * 0.5 + 0.5;
-          const fill = wave > 0.62 ? '#38bdf8' : wave > 0.3 ? '#0ea5e9' : '#0284c7';
-          this.drawDiamond(ctx, x, y, fill);
-          if (x === 26) {
-            const p = this.gridToWorld(x, y);
-            ctx.strokeStyle = '#fde68a';
-            ctx.lineWidth = 5;
-            ctx.beginPath();
-            ctx.moveTo(p.x - TILE_W / 2, p.y + TILE_H / 2);
-            ctx.lineTo(p.x, p.y);
-            ctx.stroke();
-          }
-        } else if (isRailTile(x, y)) {
+        if (isWaterTile(x, y)) continue;
+        if (isRailTile(x, y)) {
           this.drawRailTile(ctx, x, y);
         } else {
           const unlocked = isTileUnlocked(state, x, y);
@@ -386,11 +384,9 @@ export class Town25DRenderer {
       }
     }
 
-    // 4. Roads + living cars
+    // 4. Auto-connecting Roads + living cars
     const roads = state.buildings.filter((b) => b.defId === 'road');
-    for (const r of roads) {
-      this.drawRoadTile(ctx, r.x, r.y);
-    }
+    this.drawRoadNetwork(ctx, roads);
     this.drawRoadCars(ctx, roads, t);
 
     // 5. Pier & Illustrated Cargo Ship
@@ -501,16 +497,128 @@ export class Town25DRenderer {
     ctx.stroke();
   }
 
-  private drawRoadTile(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-    this.drawDiamond(ctx, x, y, '#64748b', '#94a3b8', 2);
-    const p = this.gridToWorld(x, y);
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 1.8;
-    ctx.setLineDash([5, 5]);
+  private drawRiver(ctx: CanvasRenderingContext2D, t: number): void {
+    const rTopLeft = this.gridToWorld(26, 0);
+    const rTopRight = this.gridToWorld(MAP_SIZE, 0);
+    const rBotRight = this.gridToWorld(MAP_SIZE, MAP_SIZE);
+    const rBotLeft = this.gridToWorld(26, MAP_SIZE);
+
+    // Warm sandy beach edge along x = 26
+    ctx.save();
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 18;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(p.x - TILE_W * 0.22, p.y + TILE_H * 0.28);
-    ctx.lineTo(p.x + TILE_W * 0.22, p.y + TILE_H * 0.72);
+    ctx.moveTo(rTopLeft.x, rTopLeft.y);
+    ctx.lineTo(rBotLeft.x, rBotLeft.y);
     ctx.stroke();
+
+    // Continuous river water polygon (zero diamond seams)
+    ctx.beginPath();
+    ctx.moveTo(rTopLeft.x, rTopLeft.y);
+    ctx.lineTo(rTopRight.x, rTopRight.y);
+    ctx.lineTo(rBotRight.x, rBotRight.y);
+    ctx.lineTo(rBotLeft.x, rBotLeft.y);
+    ctx.closePath();
+
+    if (this.waterPattern) {
+      ctx.save();
+      ctx.clip();
+      const shiftX = (t * 8) % 512;
+      const shiftY = (t * 14) % 512;
+      ctx.translate(shiftX, shiftY);
+      ctx.fillStyle = this.waterPattern;
+      ctx.fillRect(-2500 - shiftX, -2500 - shiftY, 5000, 5000);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fill();
+    }
+
+    // Animated white water-foam ripples hugging the sandy shore
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 2.5;
+    for (let y = 0; y < MAP_SIZE; y += 2) {
+      const sp = this.gridToWorld(26.15, y + 0.5);
+      const wave = Math.sin(t * 2.5 + y) * 3;
+      ctx.beginPath();
+      ctx.moveTo(sp.x - 10 + wave, sp.y - 5);
+      ctx.lineTo(sp.x + 12 + wave, sp.y + 6);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawRoadNetwork(ctx: CanvasRenderingContext2D, roads: PlacedBuilding[]): void {
+    const roadSet = new Set(roads.map((r) => `${r.x},${r.y}`));
+
+    const getCenter = (gx: number, gy: number) => {
+      const p = this.gridToWorld(gx, gy);
+      return { x: p.x, y: p.y + TILE_H / 2 };
+    };
+
+    const getEdgeMid = (gx: number, gy: number, nx: number, ny: number) => {
+      const c1 = getCenter(gx, gy);
+      const c2 = getCenter(nx, ny);
+      return { x: (c1.x + c2.x) / 2, y: (c1.y + c2.y) / 2 };
+    };
+
+    // Pass 1: Stone curb base under each road tile & connected arms
+    for (const r of roads) {
+      this.drawDiamond(ctx, r.x, r.y, '#cbd5e1', '#94a3b8', 1.2);
+      const c = getCenter(r.x, r.y);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 24;
+      ctx.lineCap = 'round';
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (roadSet.has(`${r.x + dx},${r.y + dy}`)) {
+          const mid = getEdgeMid(r.x, r.y, r.x + dx, r.y + dy);
+          ctx.beginPath();
+          ctx.moveTo(c.x, c.y);
+          ctx.lineTo(mid.x, mid.y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Pass 2: Smooth asphalt surface + center hub
+    for (const r of roads) {
+      const c = getCenter(r.x, r.y);
+      ctx.fillStyle = '#526071';
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, 13, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#526071';
+      ctx.lineWidth = 18;
+      ctx.lineCap = 'round';
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (roadSet.has(`${r.x + dx},${r.y + dy}`)) {
+          const mid = getEdgeMid(r.x, r.y, r.x + dx, r.y + dy);
+          ctx.beginPath();
+          ctx.moveTo(c.x, c.y);
+          ctx.lineTo(mid.x, mid.y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Pass 3: Crisp dashed white center-lines
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([4, 4]);
+    for (const r of roads) {
+      const c = getCenter(r.x, r.y);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (roadSet.has(`${r.x + dx},${r.y + dy}`)) {
+          const mid = getEdgeMid(r.x, r.y, r.x + dx, r.y + dy);
+          ctx.beginPath();
+          ctx.moveTo(c.x, c.y);
+          ctx.lineTo(mid.x, mid.y);
+          ctx.stroke();
+        }
+      }
+    }
     ctx.setLineDash([]);
   }
 
@@ -636,14 +744,30 @@ export class Town25DRenderer {
   ): void {
     const img = this.sprites.get(spriteKey);
     const p = this.gridToWorld(gx, gy);
-    const groundY = p.y + TILE_H * 0.72;
+    const anchorMul = spriteKey === 'cowshed' ? 0.90 : spriteKey === 'helipad' ? 0.96 : 0.94;
+    const groundY = p.y + TILE_H * anchorMul;
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    // Soft ground drop shadow
-    ctx.fillStyle = 'rgba(15, 35, 18, 0.24)';
+
+    // Subtle courtyard pad for major buildings so they sit firmly planted
+    if (spriteKey !== 'tree' && spriteKey !== 'cowshed') {
+      ctx.fillStyle = 'rgba(217, 179, 130, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + TILE_H * 0.56, TILE_W * 0.38, TILE_H * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Soft radial contact shadow directly beneath building base
+    const rx = TILE_W * 0.42 * scale * 0.72;
+    const ry = TILE_H * 0.36 * scale * 0.72;
+    const cy = p.y + TILE_H * 0.62;
+    const grad = ctx.createRadialGradient(p.x, cy, rx * 0.15, p.x, cy, rx);
+    grad.addColorStop(0, 'rgba(15, 35, 18, 0.38)');
+    grad.addColorStop(1, 'rgba(15, 35, 18, 0)');
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y + TILE_H * 0.56, TILE_W * 0.42 * scale * 0.75, TILE_H * 0.35 * scale * 0.75, 0, 0, Math.PI * 2);
+    ctx.ellipse(p.x, cy, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (img) {
