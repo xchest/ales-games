@@ -14,11 +14,21 @@ interface EnemyWave {
   hp: number;
   maxHp: number;
   isBoss: boolean;
+  flashUntil: number;
 }
 
 interface Bullet {
   x: number;
   y: number;
+}
+
+interface ExplosionParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: string;
+  life: number;
 }
 
 export interface RunnerOptions {
@@ -33,14 +43,16 @@ export interface RunnerOptions {
 export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions): void {
   const W = 340;
   const H = 460;
-  const LANE_LEFT = 32;
-  const LANE_RIGHT = W - 32;
+  const LANE_LEFT = 34;
+  const LANE_RIGHT = W - 34;
 
   let mode: 'attack' | 'defense' = 'attack';
   let squad = 3 + Math.floor(opts.stage / 2);
   let playerX = W / 2;
   let targetX = W / 2;
   let fireTimer = 0;
+  let muzzleFlash = 0;
+  let shakeTimer = 0;
   let distance = 0;
   const totalDistance = 1750 + opts.stage * 220;
   let gameState: 'playing' | 'won' | 'lost' = 'playing';
@@ -52,12 +64,44 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const bullets: Bullet[] = [];
   const gates: GateObj[] = [];
   const enemies: EnemyWave[] = [];
+  const particles: ExplosionParticle[] = [];
   const keys = new Set<string>();
+
+  const loadImg = (src: string) => {
+    const im = new Image();
+    im.src = src;
+    return im;
+  };
+  const soldierImg = loadImg('./sprites/soldier_blue.png');
+  const enemyImg = loadImg('./sprites/enemy_red.png');
+  const bossImg = loadImg('./sprites/boss_red.png');
+  const treeImg = loadImg('./sprites/tree.png');
+  const roadImg = loadImg('./sprites/runner_road.jpg');
+  let roadPat: CanvasPattern | null = null;
+  roadImg.onload = () => {
+    roadPat = ctx.createPattern(roadImg, 'repeat');
+  };
+
+  function spawnParticles(x: number, y: number, color: string, count = 10): void {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * 90;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        color,
+        life: 0.45,
+      });
+    }
+  }
 
   function buildTrack(): void {
     gates.length = 0;
     enemies.length = 0;
     bullets.length = 0;
+    particles.length = 0;
 
     const gateRows = 5 + Math.min(4, Math.floor(opts.stage / 2));
     for (let i = 1; i <= gateRows; i++) {
@@ -80,17 +124,16 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         hit: false,
       });
 
-      // Enemy squad between gate rows
       enemies.push({
         y: gy - 135,
         x: i % 2 === 0 ? W * 0.34 : W * 0.66,
         hp: 6 + opts.stage * 5 + i * 2,
         maxHp: 6 + opts.stage * 5 + i * 2,
         isBoss: false,
+        flashUntil: 0,
       });
     }
 
-    // Final Stage Boss
     const bossHp = 28 + opts.stage * 22;
     enemies.push({
       y: -(gateRows + 1) * 270 - 120,
@@ -98,6 +141,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       hp: bossHp,
       maxHp: bossHp,
       isBoss: true,
+      flashUntil: 0,
     });
   }
 
@@ -198,6 +242,17 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
 
+    if (muzzleFlash > 0) muzzleFlash -= dt;
+    if (shakeTimer > 0) shakeTimer -= dt;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
     if (gameState === 'playing') {
       const speed = mode === 'defense' ? 115 : 135;
       distance += speed * dt;
@@ -207,32 +262,30 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       targetX = Math.max(LANE_LEFT + 18, Math.min(LANE_RIGHT - 18, targetX));
       playerX += (targetX - playerX) * Math.min(1, dt * 14);
 
-      // Auto-fire bullets
       fireTimer += dt;
       const fireRate = Math.max(0.08, 0.24 - Math.min(0.14, squad * 0.004));
       if (fireTimer >= fireRate) {
         fireTimer = 0;
+        muzzleFlash = 0.06;
         const shots = Math.min(3, 1 + Math.floor(squad / 12));
         for (let s = 0; s < shots; s++) {
-          const offset = (s - (shots - 1) / 2) * 10;
-          bullets.push({ x: playerX + offset, y: H - 78 });
+          const offset = (s - (shots - 1) / 2) * 12;
+          bullets.push({ x: playerX + offset, y: H - 84 });
         }
       }
 
-      // Move bullets
       for (let i = bullets.length - 1; i >= 0; i--) {
-        bullets[i].y -= 440 * dt;
-        if (bullets[i].y < -20) {
+        bullets[i].y -= 450 * dt;
+        if (bullets[i].y < 42) {
           bullets.splice(i, 1);
           continue;
         }
 
-        // Check gate hits (shooting a gate upgrades it!)
         let consumed = false;
         for (const g of gates) {
           if (g.hit) continue;
           const gx = g.side === 'left' ? LANE_LEFT + (W / 2 - LANE_LEFT) / 2 : W / 2 + (LANE_RIGHT - W / 2) / 2;
-          if (Math.abs(bullets[i].y - g.y) < 16 && Math.abs(bullets[i].x - gx) < 62) {
+          if (Math.abs(bullets[i].y - g.y) < 18 && Math.abs(bullets[i].x - gx) < 62) {
             if (g.op === 'add') g.val += 1;
             else if (g.op === 'sub') {
               g.val -= 1;
@@ -241,6 +294,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
                 g.val = 1;
               }
             }
+            spawnParticles(bullets[i].x, g.y, '#93c5fd', 3);
             consumed = true;
             break;
           }
@@ -250,15 +304,18 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
           continue;
         }
 
-        // Check enemy hits
         for (let eIdx = enemies.length - 1; eIdx >= 0; eIdx--) {
           const en = enemies[eIdx];
-          const rad = en.isBoss ? 34 : 22;
+          const rad = en.isBoss ? 36 : 24;
           if (Math.hypot(bullets[i].x - en.x, bullets[i].y - en.y) < rad) {
             en.hp -= 1;
+            en.flashUntil = now + 70;
+            spawnParticles(bullets[i].x, bullets[i].y, '#fde047', 4);
             bullets.splice(i, 1);
             if (en.hp <= 0) {
               const wasBoss = en.isBoss;
+              spawnParticles(en.x, en.y, '#ef4444', wasBoss ? 22 : 12);
+              if (wasBoss) shakeTimer = 0.25;
               enemies.splice(eIdx, 1);
               audio.playPop();
               if (wasBoss) {
@@ -273,10 +330,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         }
       }
 
-      // Move gates & check squad pass
       for (const g of gates) {
         g.y += speed * dt;
-        if (!g.hit && g.y >= H - 72 && g.y <= H - 40) {
+        if (!g.hit && g.y >= H - 76 && g.y <= H - 40) {
           const isLeft = playerX < W / 2;
           if ((g.side === 'left' && isLeft) || (g.side === 'right' && !isLeft)) {
             g.hit = true;
@@ -297,12 +353,13 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         }
       }
 
-      // Move enemies & check collision with player squad
       for (let i = enemies.length - 1; i >= 0; i--) {
         const en = enemies[i];
         en.y += speed * dt;
-        if (en.y >= H - 78 && Math.abs(en.x - playerX) < (en.isBoss ? 48 : 34)) {
+        if (en.y >= H - 82 && Math.abs(en.x - playerX) < (en.isBoss ? 50 : 34)) {
           squad -= Math.max(1, Math.ceil(en.hp / 2));
+          spawnParticles(en.x, en.y, '#ef4444', 14);
+          shakeTimer = 0.2;
           enemies.splice(i, 1);
           audio.playError();
           if (squad <= 0) {
@@ -315,7 +372,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
             opts.onWin();
             showResultButtons(true);
           }
-        } else if (en.y > H + 30) {
+        } else if (en.y > H + 40) {
           enemies.splice(i, 1);
         }
       }
@@ -323,35 +380,52 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       if (popupTimer > 0) popupTimer -= dt;
     }
 
-    draw();
+    draw(now);
     rafId = requestAnimationFrame(step);
   }
 
-  function draw(): void {
-    // Sky horizon + 3D perspective receding road
+  function draw(now: number): void {
+    const t = now / 1000;
+    ctx.save();
+    if (shakeTimer > 0) {
+      ctx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
+    }
+
+    // Sunlit horizon sky
     const skyGrad = ctx.createLinearGradient(0, 0, 0, 70);
     skyGrad.addColorStop(0, '#0284c7');
     skyGrad.addColorStop(1, '#bae6fd');
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, W, 70);
 
-    // Grass sides
-    ctx.fillStyle = '#15803d';
+    // Sunlit meadows
+    ctx.fillStyle = '#4ade80';
     ctx.fillRect(0, 50, W, H - 50);
 
-    // Perspective road trapezoid
-    ctx.fillStyle = '#334155';
+    // Perspective highway with runner_road.jpg texture
+    ctx.save();
     ctx.beginPath();
     ctx.moveTo(W / 2 - 76, 50);
     ctx.lineTo(W / 2 + 76, 50);
     ctx.lineTo(LANE_RIGHT + 14, H);
     ctx.lineTo(LANE_LEFT - 14, H);
     ctx.closePath();
-    ctx.fill();
+    ctx.clip();
 
-    // Road curb lines
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 3;
+    if (roadPat) {
+      const shiftY = distance % 512;
+      ctx.translate(0, shiftY);
+      ctx.fillStyle = roadPat;
+      ctx.fillRect(0, -shiftY, W, H + 512);
+    } else {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, 50, W, H);
+    }
+    ctx.restore();
+
+    // Stone highway curbs
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(W / 2 - 76, 50);
     ctx.lineTo(LANE_LEFT - 14, H);
@@ -359,115 +433,122 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     ctx.lineTo(LANE_RIGHT + 14, H);
     ctx.stroke();
 
-    // Scrolling lane dashes
-    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([18, 18]);
-    ctx.lineDashOffset = -distance;
-    ctx.beginPath();
-    ctx.moveTo(W / 2, 50);
-    ctx.lineTo(W / 2, H);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    // Scrolling roadside trees on both sides
+    if (treeImg.complete && treeImg.naturalWidth > 0) {
+      for (let i = 0; i < 6; i++) {
+        const ty = 70 + ((i * 75 + distance * 0.85) % (H - 40));
+        const prog = (ty - 50) / (H - 50);
+        const tw = 24 + prog * 18;
+        const th = (treeImg.height / treeImg.width) * tw;
+        const leftX = W / 2 - 86 - prog * 54;
+        const rightX = W / 2 + 86 + prog * 54;
+        ctx.drawImage(treeImg, leftX - tw / 2, ty - th, tw, th);
+        ctx.drawImage(treeImg, rightX - tw / 2, ty - th, tw, th);
+      }
+    }
 
-    // Gates (glowing glass panels)
+    // Glowing 3D-framed glass multiplier gates
     for (const g of gates) {
-      if (g.hit || g.y < 36 || g.y > H + 40) continue;
+      if (g.hit || g.y < 46 || g.y > H + 40) continue;
       const gx = g.side === 'left' ? LANE_LEFT + 6 : W / 2 + 4;
       const gw = W / 2 - LANE_LEFT - 10;
       const isGood = g.op === 'add' || g.op === 'mul';
-      const grad = ctx.createLinearGradient(gx, g.y - 20, gx, g.y + 20);
-      grad.addColorStop(0, isGood ? 'rgba(59, 130, 246, 0.85)' : 'rgba(239, 68, 68, 0.85)');
-      grad.addColorStop(1, isGood ? 'rgba(29, 78, 216, 0.65)' : 'rgba(153, 27, 27, 0.65)');
+
+      const grad = ctx.createLinearGradient(gx, g.y - 22, gx, g.y + 22);
+      grad.addColorStop(0, isGood ? 'rgba(59, 130, 246, 0.88)' : 'rgba(239, 68, 68, 0.88)');
+      grad.addColorStop(1, isGood ? 'rgba(29, 78, 216, 0.68)' : 'rgba(153, 27, 27, 0.68)');
       ctx.fillStyle = grad;
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.roundRect(gx, g.y - 20, gw, 40, 10);
+      ctx.roundRect(gx, g.y - 22, gw, 44, 10);
       ctx.fill();
       ctx.stroke();
 
+      // Metallic side pillars
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(gx - 2, g.y - 24, 6, 48);
+      ctx.fillRect(gx + gw - 4, g.y - 24, 6, 48);
+
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 18px system-ui, sans-serif';
+      ctx.font = '900 19px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(formatGate(g), gx + gw / 2, g.y);
     }
 
-    // Enemies with HP bar & soldier helmets
+    // Illustrated Enemies & Boss
     for (const en of enemies) {
-      if (en.y < 30 || en.y > H + 50) continue;
-      const r = en.isBoss ? 30 : 18;
-      // Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      if (en.y < 36 || en.y > H + 50) continue;
+      const sprite = en.isBoss ? bossImg : enemyImg;
+      const drawW = en.isBoss ? 76 : 46;
+
+      ctx.fillStyle = 'rgba(0,0,0,0.32)';
       ctx.beginPath();
-      ctx.ellipse(en.x, en.y + r * 0.75, r * 0.9, r * 0.35, 0, 0, Math.PI * 2);
+      ctx.ellipse(en.x, en.y + (en.isBoss ? 28 : 16), drawW * 0.4, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = en.isBoss ? '#7f1d1d' : '#dc2626';
-      ctx.beginPath();
-      ctx.arc(en.x, en.y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fecaca';
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-
-      // Boss HP bar
-      if (en.isBoss) {
-        const bw = 72;
-        ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.fillRect(en.x - bw / 2, en.y - r - 14, bw, 7);
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(en.x - bw / 2, en.y - r - 14, bw * Math.max(0, en.hp / en.maxHp), 7);
+      if (sprite.complete && sprite.naturalWidth > 0) {
+        const drawH = (sprite.height / sprite.width) * drawW;
+        ctx.save();
+        if (en.flashUntil > now) ctx.filter = 'brightness(2)';
+        ctx.drawImage(sprite, en.x - drawW / 2, en.y - drawH * 0.55, drawW, drawH);
+        ctx.restore();
       }
 
+      // HP badge / Boss bar
+      if (en.isBoss) {
+        const bw = 82;
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillRect(en.x - bw / 2, en.y - 46, bw, 9);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(en.x - bw / 2, en.y - 46, bw * Math.max(0, en.hp / en.maxHp), 9);
+      }
+      ctx.fillStyle = '#991b1b';
+      ctx.beginPath();
+      ctx.roundRect(en.x - 16, en.y + (en.isBoss ? 22 : 12), 32, 16, 8);
+      ctx.fill();
       ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${en.isBoss ? 14 : 12}px sans-serif`;
+      ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${en.isBoss ? '👹 ' : ''}${en.hp}`, en.x, en.y);
+      ctx.fillText(`${en.hp}`, en.x, en.y + (en.isBoss ? 30 : 20));
     }
 
-    // Bullets with glow trail
+    // Bullets + Muzzle flash
     for (const b of bullets) {
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.4)';
       ctx.fillRect(b.x - 2, b.y, 4, 12);
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
-      ctx.arc(b.x, b.y, 3.5, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (muzzleFlash > 0) {
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
+      ctx.beginPath();
+      ctx.arc(playerX, H - 86, 8, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Blue Squad soldiers (helmet + torso + rifle)
-    const drawCount = Math.min(18, Math.max(0, squad));
+    // Illustrated Blue Squad soldiers
+    const drawCount = Math.min(12, Math.max(0, squad));
     for (let i = 0; i < drawCount; i++) {
-      const row = Math.floor(i / 5);
-      const col = (i % 5) - 2;
-      const sx = playerX + col * 12;
-      const sy = H - 62 + row * 12;
-      // Torso
-      ctx.fillStyle = '#2563eb';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      // Helmet
-      ctx.fillStyle = '#93c5fd';
-      ctx.beginPath();
-      ctx.arc(sx, sy - 2, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      // Rifle
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(sx + 3, sy);
-      ctx.lineTo(sx + 3, sy - 8);
-      ctx.stroke();
+      const row = Math.floor(i / 4);
+      const col = (i % 4) - 1.5;
+      const sx = playerX + col * 18;
+      const sy = H - 62 + row * 14 + Math.sin(t * 14 + i) * 1.5;
+      if (soldierImg.complete && soldierImg.naturalWidth > 0) {
+        const sw = 28;
+        const sh = (soldierImg.height / soldierImg.width) * sw;
+        ctx.drawImage(soldierImg, sx - sw / 2, sy - sh * 0.65, sw, sh);
+      }
     }
 
     // Squad count badge
     ctx.fillStyle = '#1e3a8a';
     ctx.beginPath();
-    ctx.roundRect(playerX - 24, H - 94, 48, 22, 11);
+    ctx.roundRect(playerX - 24, H - 98, 48, 22, 11);
     ctx.fill();
     ctx.strokeStyle = '#93c5fd';
     ctx.lineWidth = 1.5;
@@ -476,7 +557,17 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     ctx.font = 'bold 12px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`👥 ${squad}`, playerX, H - 83);
+    ctx.fillText(`👥 ${squad}`, playerX, H - 87);
+
+    // Explosion particles
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / 0.45);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
 
     // Progress bar at top
     const pct = Math.min(1, distance / totalDistance);
@@ -494,6 +585,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       ctx.strokeText(popupText, W / 2, H / 2);
       ctx.fillText(popupText, W / 2, H / 2);
     }
+
+    ctx.restore();
   }
 
   buildTrack();

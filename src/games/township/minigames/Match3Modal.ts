@@ -1,18 +1,42 @@
 import { audio } from '../../../shared/audio';
 
-const TILE_TYPES = [
-  { id: 'wheat', icon: '🌾', bg: 'linear-gradient(145deg, #fef08a, #eab308)' },
-  { id: 'berry', icon: '🍓', bg: 'linear-gradient(145deg, #fecaca, #ef4444)' },
-  { id: 'corn', icon: '🌽', bg: 'linear-gradient(145deg, #fde047, #ca8a04)' },
-  { id: 'milk', icon: '🥛', bg: 'linear-gradient(145deg, #e0f2fe, #38bdf8)' },
-  { id: 'bread', icon: '🍞', bg: 'linear-gradient(145deg, #fed7aa, #ea580c)' },
-  { id: 'gem', icon: '💎', bg: 'linear-gradient(145deg, #ddd6fe, #8b5cf6)' },
+const TILE_VISUALS = [
+  {
+    id: 'amber',
+    bg: 'linear-gradient(145deg, #fef08a 0%, #f59e0b 100%)',
+    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g0" cx="35%" cy="30%"><stop offset="0%" stop-color="#fffbeb"/><stop offset="60%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#b45309"/></radialGradient></defs><polygon points="18,4 31,13 26,30 10,30 5,13" fill="url(#g0)" stroke="#78350f" stroke-width="2" stroke-linejoin="round"/><polygon points="18,8 25,14 22,25 14,25 11,14" fill="rgba(255,255,255,0.35)"/></svg>`,
+  },
+  {
+    id: 'ruby',
+    bg: 'linear-gradient(145deg, #fecaca 0%, #ef4444 100%)',
+    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g1" cx="35%" cy="30%"><stop offset="0%" stop-color="#ffe4e6"/><stop offset="60%" stop-color="#f43f5e"/><stop offset="100%" stop-color="#9f1239"/></radialGradient></defs><path d="M18 31C18 31 5 22 5 13a7 7 0 0 1 13-3.5A7 7 0 0 1 31 13c0 9-13 18-13 18z" fill="url(#g1)" stroke="#881337" stroke-width="2"/><ellipse cx="12" cy="12" rx="3" ry="1.8" transform="rotate(-30 12 12)" fill="rgba(255,255,255,0.65)"/></svg>`,
+  },
+  {
+    id: 'emerald',
+    bg: 'linear-gradient(145deg, #bbf7d0 0%, #22c55e 100%)',
+    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g2" cx="35%" cy="30%"><stop offset="0%" stop-color="#ecfdf5"/><stop offset="60%" stop-color="#34d399"/><stop offset="100%" stop-color="#047857"/></radialGradient></defs><rect x="7" y="6" width="22" height="24" rx="6" fill="url(#g2)" stroke="#064e3b" stroke-width="2"/><rect x="11" y="10" width="14" height="16" rx="3" fill="rgba(255,255,255,0.28)"/><circle cx="13" cy="12" r="2.2" fill="rgba(255,255,255,0.7)"/></svg>`,
+  },
+  {
+    id: 'sapphire',
+    bg: 'linear-gradient(145deg, #bae6fd 0%, #0284c7 100%)',
+    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g3" cx="35%" cy="30%"><stop offset="0%" stop-color="#f0f9ff"/><stop offset="60%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#0369a1"/></radialGradient></defs><path d="M18 4c6 8 11 13 11 19a11 11 0 1 1-22 0c0-6 5-11 11-19z" fill="url(#g3)" stroke="#0c4a6e" stroke-width="2"/><ellipse cx="14" cy="20" rx="2.5" ry="4.5" transform="rotate(-18 14 20)" fill="rgba(255,255,255,0.55)"/></svg>`,
+  },
+  {
+    id: 'sun',
+    bg: 'linear-gradient(145deg, #fed7aa 0%, #ea580c 100%)',
+    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g4" cx="35%" cy="30%"><stop offset="0%" stop-color="#fff7ed"/><stop offset="60%" stop-color="#fb923c"/><stop offset="100%" stop-color="#9a3412"/></radialGradient></defs><circle cx="18" cy="18" r="12" fill="url(#g4)" stroke="#7c2d12" stroke-width="2"/><polygon points="18,9 21,15 27,15 22,19 24,25 18,21 12,25 14,19 9,15 15,15" fill="rgba(255,255,255,0.5)"/></svg>`,
+  },
+  {
+    id: 'amethyst',
+    bg: 'linear-gradient(145deg, #ddd6fe 0%, #7c3aed 100%)',
+    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g5" cx="35%" cy="30%"><stop offset="0%" stop-color="#f5f3ff"/><stop offset="60%" stop-color="#a78bfa"/><stop offset="100%" stop-color="#5b21b6"/></radialGradient></defs><polygon points="18,3 31,18 18,33 5,18" fill="url(#g5)" stroke="#4c1d95" stroke-width="2" stroke-linejoin="round"/><polygon points="18,8 25,18 18,28 11,18" fill="rgba(255,255,255,0.32)"/></svg>`,
+  },
 ];
 
 type SpecialKind = 'none' | 'rocket' | 'bomb';
 
 interface Cell {
-  kind: number; // -1 = crate, 0..N = tile type
+  kind: number;
   special: SpecialKind;
 }
 
@@ -27,10 +51,6 @@ export interface Match3Options {
 }
 
 export function openMatch3Modal(container: HTMLElement, opts: Match3Options): void {
-  const activeTiles = TILE_TYPES.map((t, i) => ({
-    ...t,
-    icon: opts.eraIcons?.[i] ?? t.icon,
-  }));
   const SIZE = 8;
   const numColors = opts.level >= 4 ? 6 : 5;
   const maxMoves = Math.max(16, 24 - Math.floor(opts.level / 3));
@@ -70,7 +90,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         grid[r][c] = cell;
       }
     }
-    // Place wooden crates on level 2+
     let placed = 0;
     while (placed < crateTarget) {
       const rr = 2 + Math.floor(Math.random() * (SIZE - 3));
@@ -86,7 +105,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     const matched = new Set<string>();
     const specials: { r: number; c: number; kind: number; special: SpecialKind }[] = [];
 
-    // Horizontal
     for (let r = 0; r < SIZE; r++) {
       let run = 1;
       for (let c = 1; c <= SIZE; c++) {
@@ -105,7 +123,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       }
     }
 
-    // Vertical
     for (let c = 0; c < SIZE; c++) {
       let run = 1;
       for (let r = 1; r <= SIZE; r++) {
@@ -187,7 +204,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
       for (const key of cells) {
         const [r, c] = key.split(',').map(Number);
-        // Check adjacent crates
         for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const nr = r + dr;
           const nc = c + dc;
@@ -235,7 +251,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     grid[r1][c1] = b;
     grid[r2][c2] = a;
 
-    // Trigger special immediately if swapped
     if (a.special !== 'none' || b.special !== 'none') {
       movesLeft--;
       const extra = new Set<string>();
@@ -253,7 +268,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
     const { cells } = findMatches();
     if (cells.size === 0) {
-      // Revert invalid swap
       grid[r1][c1] = a;
       grid[r2][c2] = b;
       audio.playError();
@@ -267,8 +281,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   }
 
   function render(): void {
-    const tA = activeTiles[goalTypeA];
-    const tB = activeTiles[goalTypeB];
+    const tA = TILE_VISUALS[goalTypeA];
+    const tB = TILE_VISUALS[goalTypeB];
     const won = isGoalMet();
     const lost = movesLeft <= 0 && !won;
 
@@ -282,32 +296,32 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
         <div class="m3-hud">
           <div class="m3-goals">
-            <span>${tA.icon} ${Math.min(collectedA, goalNeedA)}/${goalNeedA}</span>
-            <span>${tB.icon} ${Math.min(collectedB, goalNeedB)}/${goalNeedB}</span>
-            ${crateTarget > 0 ? `<span>📦 ${Math.min(cratesBroken, crateTarget)}/${crateTarget}</span>` : ''}
+            <span class="m3-goal-chip">${tA.svg} ${Math.min(collectedA, goalNeedA)}/${goalNeedA}</span>
+            <span class="m3-goal-chip">${tB.svg} ${Math.min(collectedB, goalNeedB)}/${goalNeedB}</span>
+            ${crateTarget > 0 ? `<span class="m3-goal-chip"><img src="./sprites/m3_crate.png" class="m3-crate-mini" alt="Bedna" /> ${Math.min(cratesBroken, crateTarget)}/${crateTarget}</span>` : ''}
           </div>
           <div class="m3-moves ${movesLeft <= 4 ? 'low' : ''}">Tahů: <strong>${movesLeft}</strong></div>
         </div>
 
-        <div class="m3-board" id="m3-board">
+        <div class="m3-board m3-wood-frame" id="m3-board">
           ${grid
             .map((row, r) =>
               row
                 .map((cell, c) => {
                   const isSel = selected?.r === r && selected?.c === c;
                   if (!cell || cell.kind === -1) {
-                    return `<button class="m3-cell crate" data-r="${r}" data-c="${c}">📦</button>`;
+                    return `<button class="m3-cell crate" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" /></button>`;
                   }
-                  const t = activeTiles[cell.kind];
+                  const tv = TILE_VISUALS[cell.kind];
                   const badge = cell.special === 'rocket' ? '🚀' : cell.special === 'bomb' ? '💣' : '';
                   return `
                     <button
                       class="m3-cell ${isSel ? 'sel' : ''} ${cell.special !== 'none' ? 'special' : ''}"
                       data-r="${r}"
                       data-c="${c}"
-                      style="background:${t.bg}"
+                      style="background:${tv.bg}"
                     >
-                      <span>${t.icon}</span>
+                      ${tv.svg}
                       ${badge ? `<em class="m3-sp">${badge}</em>` : ''}
                     </button>
                   `;

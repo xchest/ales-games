@@ -3,9 +3,15 @@ import { audio } from '../../../shared/audio';
 interface ResourceNode {
   x: number;
   y: number;
-  kind: 'wheat' | 'wood' | 'berry' | 'stone';
-  icon: string;
+  kind: 'wheat' | 'wood' | 'berry';
   respawnAt: number;
+}
+
+interface PopParticle {
+  x: number;
+  y: number;
+  text: string;
+  createdAt: number;
 }
 
 export interface FarmlandOptions {
@@ -21,7 +27,8 @@ export function openFarmlandModal(container: HTMLElement, opts: FarmlandOptions)
   const STALL_Y = H / 2;
 
   let px = STALL_X;
-  let py = STALL_Y + 60;
+  let py = STALL_Y + 66;
+  let facingLeft = false;
   let targetX: number | null = null;
   let targetY: number | null = null;
   let carrying: string[] = [];
@@ -31,24 +38,39 @@ export function openFarmlandModal(container: HTMLElement, opts: FarmlandOptions)
   let rafId = 0;
   let lastTime = performance.now();
   const keys = new Set<string>();
+  const popups: PopParticle[] = [];
+
+  // Preload illustrated sprites
+  const loadImg = (src: string) => {
+    const im = new Image();
+    im.src = src;
+    return im;
+  };
+  const heroImg = loadImg('./sprites/farmer_hero.png');
+  const barnImg = loadImg('./sprites/barn.png');
+  const wheatImg = loadImg('./sprites/field_wheat.png');
+  const treeImg = loadImg('./sprites/tree.png');
+  const grassImg = loadImg('./sprites/grass_tile.jpg');
+  const waterImg = loadImg('./sprites/water_tile.jpg');
+
+  let grassPat: CanvasPattern | null = null;
+  let waterPat: CanvasPattern | null = null;
+  grassImg.onload = () => {
+    grassPat = ctx.createPattern(grassImg, 'repeat');
+  };
+  waterImg.onload = () => {
+    waterPat = ctx.createPattern(waterImg, 'repeat');
+  };
 
   const nodes: ResourceNode[] = [];
-  const kinds: { kind: ResourceNode['kind']; icon: string }[] = [
-    { kind: 'wheat', icon: '🌾' },
-    { kind: 'wood', icon: '🪵' },
-    { kind: 'berry', icon: '🍓' },
-    { kind: 'stone', icon: '🪨' },
-  ];
-
-  for (let i = 0; i < 14; i++) {
-    const angle = (i / 14) * Math.PI * 2;
-    const dist = 85 + (i % 2) * 52;
-    const k = kinds[i % kinds.length];
+  const kinds: ResourceNode['kind'][] = ['wheat', 'wood', 'berry'];
+  for (let i = 0; i < 12; i++) {
+    const angle = (i / 12) * Math.PI * 2;
+    const dist = 92 + (i % 2) * 44;
     nodes.push({
-      x: Math.max(28, Math.min(W - 28, STALL_X + Math.cos(angle) * dist)),
-      y: Math.max(36, Math.min(H - 28, STALL_Y + Math.sin(angle) * dist)),
-      kind: k.kind,
-      icon: k.icon,
+      x: Math.max(44, Math.min(W - 44, STALL_X + Math.cos(angle) * dist)),
+      y: Math.max(52, Math.min(H - 44, STALL_Y + Math.sin(angle) * dist)),
+      kind: kinds[i % kinds.length],
       respawnAt: 0,
     });
   }
@@ -67,7 +89,7 @@ export function openFarmlandModal(container: HTMLElement, opts: FarmlandOptions)
       </div>
       <canvas id="fl-canvas" width="${W}" height="${H}" class="runner-canvas"></canvas>
       <div id="fl-footer" class="runner-footer">
-        <span class="muted">Běhej prstem/myší nebo WASD, sbírej suroviny a nos je do tábora uprostřed!</span>
+        <span class="muted">Běhej prstem/myší nebo WASD, sbírej úrodu a nos ji ke stodole uprostřed!</span>
       </div>
     </div>
   `;
@@ -133,47 +155,52 @@ export function openFarmlandModal(container: HTMLElement, opts: FarmlandOptions)
 
       if (vx !== 0 || vy !== 0) {
         const len = Math.hypot(vx, vy);
-        px += (vx / len) * 165 * dt;
+        const dx = (vx / len) * 165 * dt;
+        px += dx;
         py += (vy / len) * 165 * dt;
+        if (Math.abs(dx) > 0.2) facingLeft = dx < 0;
       } else if (targetX !== null && targetY !== null) {
         const dx = targetX - px;
         const dy = targetY - py;
         const dist = Math.hypot(dx, dy);
         if (dist > 4) {
-          px += (dx / dist) * 175 * dt;
+          const stepX = (dx / dist) * 175 * dt;
+          px += stepX;
           py += (dy / dist) * 175 * dt;
+          if (Math.abs(stepX) > 0.2) facingLeft = stepX < 0;
         }
       }
 
-      px = Math.max(18, Math.min(W - 18, px));
-      py = Math.max(22, Math.min(H - 18, py));
+      px = Math.max(30, Math.min(W - 30, px));
+      py = Math.max(34, Math.min(H - 30, py));
 
-      // Auto-harvest resources
       if (carrying.length < 12) {
         for (const n of nodes) {
           if (n.respawnAt > now) continue;
-          if (Math.hypot(px - n.x, py - n.y) < 26) {
-            carrying.push(n.icon);
-            n.respawnAt = now + 3500;
+          if (Math.hypot(px - n.x, py - n.y) < 28) {
+            const ico = n.kind === 'wheat' ? '🌾' : n.kind === 'wood' ? '🪵' : '🍓';
+            carrying.push(ico);
+            n.respawnAt = now + 3200;
             audio.playHarvest();
+            popups.push({ x: n.x, y: n.y - 12, text: `+1 ${ico}`, createdAt: now });
             bagEl.textContent = String(carrying.length);
             if (carrying.length >= 12) break;
           }
         }
       }
 
-      // Auto-dropoff at center camp/stall
-      if (carrying.length > 0 && Math.hypot(px - STALL_X, py - STALL_Y) < 34) {
-        deliveredTotal += carrying.length;
+      if (carrying.length > 0 && Math.hypot(px - STALL_X, py - STALL_Y) < 38) {
+        const amt = carrying.length;
+        deliveredTotal += amt;
         carrying = [];
         audio.playCoin();
+        popups.push({ x: STALL_X, y: STALL_Y - 26, text: `+${amt * 4} 🪙`, createdAt: now });
         scoreEl.textContent = String(deliveredTotal);
         bagEl.textContent = '0';
       }
 
       if (timeLeft <= 0) {
         finished = true;
-        // Count remaining items in bag as partial delivery
         const finalCount = deliveredTotal + carrying.length;
         carrying = [];
         scoreEl.textContent = String(finalCount);
@@ -193,63 +220,119 @@ export function openFarmlandModal(container: HTMLElement, opts: FarmlandOptions)
   }
 
   function draw(now: number): void {
-    // Sunlit meadow island
-    ctx.fillStyle = '#65b96b';
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#74c67a';
+    const t = now / 1000;
+
+    // Animated ocean water border
+    if (waterPat) {
+      ctx.save();
+      const shift = (t * 14) % 512;
+      ctx.translate(shift, shift);
+      ctx.fillStyle = waterPat;
+      ctx.fillRect(-shift, -shift, W + 512, H + 512);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Sandy beach island border
+    ctx.fillStyle = '#fde68a';
     ctx.beginPath();
-    ctx.roundRect(14, 14, W - 28, H - 28, 22);
+    ctx.roundRect(14, 14, W - 28, H - 28, 30);
     ctx.fill();
 
-    // Central Camp / Drop-off Stall
-    ctx.fillStyle = '#fef3c7';
-    ctx.strokeStyle = '#b45309';
-    ctx.lineWidth = 3;
+    // Lush painted grass island
+    ctx.save();
     ctx.beginPath();
-    ctx.arc(STALL_X, STALL_Y, 30, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.font = '24px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('🏕️', STALL_X, STALL_Y);
+    ctx.roundRect(22, 22, W - 44, H - 44, 24);
+    ctx.clip();
+    ctx.fillStyle = grassPat ?? '#65b96b';
+    ctx.fillRect(22, 22, W - 44, H - 44);
+    ctx.restore();
 
-    // Resource nodes
+    // Central illustrated Barn drop-off zone
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(STALL_X, STALL_Y + 8, 36, 20, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (barnImg.complete && barnImg.naturalWidth > 0) {
+      const bw = 64;
+      const bh = (barnImg.height / barnImg.width) * bw;
+      ctx.drawImage(barnImg, STALL_X - bw / 2, STALL_Y + 14 - bh, bw, bh);
+    }
+
+    // Resource patches (illustrated wheat plots, trees, berry bushes)
     for (const n of nodes) {
       if (n.respawnAt > now) {
-        ctx.fillStyle = 'rgba(0,0,0,0.14)';
+        ctx.fillStyle = 'rgba(0,0,0,0.16)';
         ctx.beginPath();
-        ctx.arc(n.x, n.y, 10, 0, Math.PI * 2);
+        ctx.ellipse(n.x, n.y + 4, 14, 8, 0, 0, Math.PI * 2);
         ctx.fill();
+      } else if (n.kind === 'wheat' && wheatImg.complete && wheatImg.naturalWidth > 0) {
+        const w = 42;
+        const h = (wheatImg.height / wheatImg.width) * w;
+        ctx.drawImage(wheatImg, n.x - w / 2, n.y - h * 0.6, w, h);
+      } else if (n.kind === 'wood' && treeImg.complete && treeImg.naturalWidth > 0) {
+        const w = 40;
+        const h = (treeImg.height / treeImg.width) * w;
+        ctx.drawImage(treeImg, n.x - w / 2, n.y - h * 0.72, w, h);
       } else {
-        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        // Berry bush
+        ctx.fillStyle = '#15803d';
         ctx.beginPath();
-        ctx.arc(n.x, n.y, 16, 0, Math.PI * 2);
+        ctx.arc(n.x, n.y, 13, 0, Math.PI * 2);
         ctx.fill();
-        ctx.font = '20px sans-serif';
-        ctx.fillText(n.icon, n.x, n.y + 1);
+        ctx.fillStyle = '#ef4444';
+        for (const [ox, oy] of [[-4, -3], [5, -2], [0, 5]]) {
+          ctx.beginPath();
+          ctx.arc(n.x + ox, n.y + oy, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
-    // Player shadow & body
-    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    // Illustrated Farmer Hero with walking bob & directional flip
+    const bob = Math.abs(Math.sin(t * 10)) * 2.5;
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
     ctx.beginPath();
-    ctx.ellipse(px, py + 12, 12, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py + 8, 14, 7, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#2563eb';
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(px, py, 13, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (heroImg.complete && heroImg.naturalWidth > 0) {
+      const hw = 44;
+      const hh = (heroImg.height / heroImg.width) * hw;
+      ctx.save();
+      ctx.translate(px, py + 10 - bob);
+      if (facingLeft) ctx.scale(-1, 1);
+      ctx.drawImage(heroImg, -hw / 2, -hh, hw, hh);
+      ctx.restore();
+    }
 
-    // Visible stack on player's back!
+    // Visible stack on hero's back
     carrying.forEach((ico, idx) => {
-      ctx.font = '13px sans-serif';
-      ctx.fillText(ico, px, py - 14 - idx * 5);
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(ico, px, py - 32 - idx * 6);
     });
+
+    // Floating popups
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const age = (now - popups[i].createdAt) / 800;
+      if (age >= 1) {
+        popups.splice(i, 1);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = 1 - age;
+      ctx.font = 'bold 14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.strokeText(popups[i].text, popups[i].x, popups[i].y - age * 24);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(popups[i].text, popups[i].x, popups[i].y - age * 24);
+      ctx.restore();
+    }
   }
 
   rafId = requestAnimationFrame(step);
