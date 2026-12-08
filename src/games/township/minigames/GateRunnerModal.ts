@@ -75,11 +75,11 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const soldierImg = loadImg('./sprites/soldier_blue.png');
   const enemyImg = loadImg('./sprites/enemy_red.png');
   const bossImg = loadImg('./sprites/boss_red.png');
-  const treeImg = loadImg('./sprites/tree.png');
-  const roadImg = loadImg('./sprites/runner_road.jpg');
-  let roadPat: CanvasPattern | null = null;
-  roadImg.onload = () => {
-    roadPat = ctx.createPattern(roadImg, 'repeat');
+  const treeImg = loadImg('./sprites/africa_baobab.png');
+  const terrainImg = loadImg('./sprites/savanna_tile.jpg');
+  let terrainPat: CanvasPattern | null = null;
+  terrainImg.onload = () => {
+    terrainPat = ctx.createPattern(terrainImg, 'repeat');
   };
 
   function spawnParticles(x: number, y: number, color: string, count = 10): void {
@@ -259,7 +259,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
       if (keys.has('a') || keys.has('arrowleft')) targetX -= 240 * dt;
       if (keys.has('d') || keys.has('arrowright')) targetX += 240 * dt;
-      targetX = Math.max(LANE_LEFT + 18, Math.min(LANE_RIGHT - 18, targetX));
+      targetX = Math.max(LANE_LEFT + 34, Math.min(LANE_RIGHT - 34, targetX));
       playerX += (targetX - playerX) * Math.min(1, dt * 14);
 
       fireTimer += dt;
@@ -398,60 +398,110 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, W, 70);
 
-    // Sunlit meadows
-    ctx.fillStyle = '#4ade80';
-    ctx.fillRect(0, 50, W, H - 50);
-
-    // Perspective highway with runner_road.jpg texture
+    // Textured scrolling terrain on both sides of the track
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(W / 2 - 76, 50);
-    ctx.lineTo(W / 2 + 76, 50);
-    ctx.lineTo(LANE_RIGHT + 14, H);
-    ctx.lineTo(LANE_LEFT - 14, H);
-    ctx.closePath();
+    ctx.rect(0, 50, W, H - 50);
     ctx.clip();
-
-    if (roadPat) {
-      const shiftY = distance % 512;
-      ctx.translate(0, shiftY);
-      ctx.fillStyle = roadPat;
-      ctx.fillRect(0, -shiftY, W, H + 512);
+    if (terrainPat) {
+      const tShiftY = (distance * 0.85) % 512;
+      ctx.translate(0, tShiftY);
+      ctx.fillStyle = terrainPat;
+      ctx.fillRect(0, -tShiftY, W, H + 512);
     } else {
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(0, 50, W, H);
+      ctx.fillStyle = '#a38d4e';
+      ctx.fillRect(0, 50, W, H - 50);
     }
     ctx.restore();
 
-    // Stone highway curbs
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 4;
+    // Soft atmospheric horizon haze
+    const hazeGrad = ctx.createLinearGradient(0, 50, 0, 120);
+    hazeGrad.addColorStop(0, 'rgba(186, 230, 253, 0.45)');
+    hazeGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+    ctx.fillStyle = hazeGrad;
+    ctx.fillRect(0, 50, W, 70);
+
+    const roadTopHalf = 68;
+    const roadBotLeft = LANE_LEFT - 8;
+    const roadBotRight = LANE_RIGHT + 8;
+
+    // Symmetrical perspective road surface
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(W / 2 - 76, 50);
-    ctx.lineTo(LANE_LEFT - 14, H);
-    ctx.moveTo(W / 2 + 76, 50);
-    ctx.lineTo(LANE_RIGHT + 14, H);
+    ctx.moveTo(W / 2 - roadTopHalf, 50);
+    ctx.lineTo(W / 2 + roadTopHalf, 50);
+    ctx.lineTo(roadBotRight, H);
+    ctx.lineTo(roadBotLeft, H);
+    ctx.closePath();
+    const roadGrad = ctx.createLinearGradient(0, 50, 0, H);
+    roadGrad.addColorStop(0, '#b89b6a');
+    roadGrad.addColorStop(1, '#9c7e4c');
+    ctx.fillStyle = roadGrad;
+    ctx.fill();
+    ctx.clip();
+
+    // Perspective scrolling center dashed line
+    const dashStep = 44;
+    const dashOff = (distance * 1.0) % dashStep;
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.52)';
+    for (let y = 50 - dashStep + dashOff; y < H; y += dashStep) {
+      const prog = Math.max(0, Math.min(1, (y - 50) / (H - 50)));
+      const dw = 2 + prog * 3.5;
+      const dh = 10 + prog * 14;
+      ctx.fillRect(W / 2 - dw / 2, y, dw, dh);
+    }
+    ctx.restore();
+
+    // Symmetrical stone curbs along both edges of the road
+    ctx.strokeStyle = '#78716c';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - roadTopHalf, 50);
+    ctx.lineTo(roadBotLeft, H);
+    ctx.moveTo(W / 2 + roadTopHalf, 50);
+    ctx.lineTo(roadBotRight, H);
     ctx.stroke();
 
-    // Scrolling roadside trees on both sides
+    ctx.strokeStyle = '#d6c7a9';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - roadTopHalf, 50);
+    ctx.lineTo(roadBotLeft, H);
+    ctx.moveTo(W / 2 + roadTopHalf, 50);
+    ctx.lineTo(roadBotRight, H);
+    ctx.stroke();
+
+    // Scrolling roadside trees cleanly outside the curbs
     if (treeImg.complete && treeImg.naturalWidth > 0) {
       for (let i = 0; i < 6; i++) {
         const ty = 70 + ((i * 75 + distance * 0.85) % (H - 40));
-        const prog = (ty - 50) / (H - 50);
-        const tw = 24 + prog * 18;
+        const prog = Math.max(0, Math.min(1, (ty - 50) / (H - 50)));
+        const roadLeft = (W / 2 - roadTopHalf) * (1 - prog) + roadBotLeft * prog;
+        const roadRight = (W / 2 + roadTopHalf) * (1 - prog) + roadBotRight * prog;
+        const tw = 26 + prog * 22;
         const th = (treeImg.height / treeImg.width) * tw;
-        const leftX = W / 2 - 86 - prog * 54;
-        const rightX = W / 2 + 86 + prog * 54;
+        const leftX = roadLeft - tw * 0.55 - 8;
+        const rightX = roadRight + tw * 0.55 + 8;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(leftX, ty - 2, tw * 0.36, 4 + prog * 3, 0, 0, Math.PI * 2);
+        ctx.ellipse(rightX, ty - 2, tw * 0.36, 4 + prog * 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.drawImage(treeImg, leftX - tw / 2, ty - th, tw, th);
         ctx.drawImage(treeImg, rightX - tw / 2, ty - th, tw, th);
       }
     }
 
-    // Glowing 3D-framed glass multiplier gates
+    // Glowing 3D-framed glass multiplier gates fitted inside the perspective road
     for (const g of gates) {
       if (g.hit || g.y < 46 || g.y > H + 40) continue;
-      const gx = g.side === 'left' ? LANE_LEFT + 6 : W / 2 + 4;
-      const gw = W / 2 - LANE_LEFT - 10;
+      const prog = Math.max(0, Math.min(1, (g.y - 50) / (H - 50)));
+      const roadLeft = (W / 2 - roadTopHalf) * (1 - prog) + roadBotLeft * prog;
+      const roadRight = (W / 2 + roadTopHalf) * (1 - prog) + roadBotRight * prog;
+      const gx = g.side === 'left' ? roadLeft + 6 : W / 2 + 4;
+      const gw = Math.max(36, (g.side === 'left' ? W / 2 - 4 - (roadLeft + 6) : roadRight - 6 - (W / 2 + 4)));
       const isGood = g.op === 'add' || g.op === 'mul';
 
       const grad = ctx.createLinearGradient(gx, g.y - 22, gx, g.y + 22);
@@ -459,19 +509,19 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       grad.addColorStop(1, isGood ? 'rgba(29, 78, 216, 0.68)' : 'rgba(153, 27, 27, 0.68)');
       ctx.fillStyle = grad;
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(gx, g.y - 22, gw, 44, 10);
+      ctx.roundRect(gx, g.y - 21, gw, 42, 9);
       ctx.fill();
       ctx.stroke();
 
       // Metallic side pillars
       ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(gx - 2, g.y - 24, 6, 48);
-      ctx.fillRect(gx + gw - 4, g.y - 24, 6, 48);
+      ctx.fillRect(gx - 2, g.y - 23, 5, 46);
+      ctx.fillRect(gx + gw - 3, g.y - 23, 5, 46);
 
       ctx.fillStyle = '#ffffff';
-      ctx.font = '900 19px system-ui, sans-serif';
+      ctx.font = `900 ${Math.round(15 + prog * 4)}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(formatGate(g), gx + gw / 2, g.y);
@@ -536,28 +586,28 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     for (let i = 0; i < drawCount; i++) {
       const row = Math.floor(i / 4);
       const col = (i % 4) - 1.5;
-      const sx = playerX + col * 18;
-      const sy = H - 62 + row * 14 + Math.sin(t * 14 + i) * 1.5;
+      const sx = playerX + col * 16;
+      const sy = H - 56 + row * 12 + Math.sin(t * 14 + i) * 1.5;
       if (soldierImg.complete && soldierImg.naturalWidth > 0) {
-        const sw = 28;
+        const sw = 26;
         const sh = (soldierImg.height / soldierImg.width) * sw;
         ctx.drawImage(soldierImg, sx - sw / 2, sy - sh * 0.65, sw, sh);
       }
     }
 
-    // Squad count badge
-    ctx.fillStyle = '#1e3a8a';
+    // Dark glass squad count badge cleanly above soldiers' heads
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.beginPath();
-    ctx.roundRect(playerX - 24, H - 98, 48, 22, 11);
+    ctx.roundRect(playerX - 24, H - 118, 48, 20, 10);
     ctx.fill();
-    ctx.strokeStyle = '#93c5fd';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(147, 197, 253, 0.75)';
+    ctx.lineWidth = 1.4;
     ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 12px sans-serif';
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`👥 ${squad}`, playerX, H - 87);
+    ctx.fillText(`👥 ${squad}`, playerX, H - 108);
 
     // Explosion particles
     for (const p of particles) {

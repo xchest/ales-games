@@ -34,7 +34,7 @@ OBJECTS = [
 ]
 
 
-def remove_white_bg_floodfill(img: Image.Image) -> Image.Image:
+def remove_white_bg_floodfill(img: Image.Image, remove_inner_white: bool = False) -> Image.Image:
     rgba = img.convert("RGBA")
     w, h = rgba.size
     px = rgba.load()
@@ -71,7 +71,15 @@ def remove_white_bg_floodfill(img: Image.Image) -> Image.Image:
                     visited[ny][nx] = True
                     q.append((nx, ny))
 
-    # 2px smooth alpha feathering for anti-aliased edge pixels > 215
+    if remove_inner_white:
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = px[x, y]
+                if a > 0 and r > 195 and g > 195 and b > 195 and (max(r, g, b) - min(r, g, b)) < 28:
+                    px[x, y] = (0, 0, 0, 0)
+
+    # 2px smooth alpha feathering for anti-aliased edge pixels
+    feather_thresh = 180 if remove_inner_white else 215
     for _pass in range(2):
         to_feather: list[tuple[int, int, int, int, int, int]] = []
         for y in range(1, h - 1):
@@ -79,7 +87,7 @@ def remove_white_bg_floodfill(img: Image.Image) -> Image.Image:
                 r, g, b, a = px[x, y]
                 if a == 0:
                     continue
-                if r > 215 and g > 215 and b > 215:
+                if r > feather_thresh and g > feather_thresh and b > feather_thresh:
                     has_trans = any(
                         px[nx, ny][3] == 0
                         for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
@@ -87,7 +95,10 @@ def remove_white_bg_floodfill(img: Image.Image) -> Image.Image:
                     if has_trans:
                         lum = (r + g + b) // 3
                         new_a = max(0, min(255, int((250 - lum) * 4)))
-                        to_feather.append((x, y, r, g, b, new_a))
+                        if remove_inner_white:
+                            to_feather.append((x, y, int(r * 0.75), int(g * 0.8), int(b * 0.7), new_a))
+                        else:
+                            to_feather.append((x, y, r, g, b, new_a))
         for x, y, r, g, b, na in to_feather:
             px[x, y] = (r, g, b, na)
 
@@ -122,7 +133,7 @@ def main() -> None:
             print(f"MISSING: {name}")
             continue
         with Image.open(src) as im:
-            out = remove_white_bg_floodfill(im)
+            out = remove_white_bg_floodfill(im, remove_inner_white=(name in ("tree", "africa_baobab")))
             dst = OUT_DIR / f"{name}.png"
             out.save(dst, "PNG", optimize=True)
             corner_alpha = out.getpixel((0, 0))[3]

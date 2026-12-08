@@ -268,7 +268,7 @@ function generateShipCrates(level: number, rng = Math.random): TrainCrate[] {
 
 export function ensureTownshipDefaults(state: TownshipState, now = Date.now()): TownshipState {
   // Migrate v1 20x20 map coordinates to 32x32 centered valley
-  if (state.mapVersion !== 2) {
+  if (!state.mapVersion || state.mapVersion < 2) {
     const station = state.buildings?.find((b) => b.defId === 'station');
     if (station && station.y < 6) {
       for (const b of state.buildings) {
@@ -278,6 +278,59 @@ export function ensureTownshipDefaults(state: TownshipState, now = Date.now()): 
     }
     state.expansions = createDefaultExpansions();
     state.mapVersion = 2;
+  }
+
+  // Migrate v2 cramped starter layout to v3 spaced town with connected road
+  if (state.mapVersion < 3 && Array.isArray(state.buildings)) {
+    const moveIfAt = (uid: string, oldX: number, oldY: number, newX: number, newY: number) => {
+      const b = state.buildings.find((it) => it.uid === uid && it.x === oldX && it.y === oldY);
+      if (b) {
+        b.x = newX;
+        b.y = newY;
+      }
+    };
+    moveIfAt('b_station', 13, 8, 12, 8);
+    moveIfAt('b_barn', 11, 10, 10, 10);
+    moveIfAt('b_helipad', 17, 10, 19, 10);
+    moveIfAt('b_feed', 11, 12, 10, 13);
+    moveIfAt('b_bakery', 13, 12, 12, 13);
+    moveIfAt('b_cowshed', 11, 14, 10, 16);
+    moveIfAt('b_cottage1', 17, 12, 17, 13);
+    moveIfAt('b_cottage2', 18, 12, 19, 13);
+    moveIfAt('b_tree1', 19, 10, 19, 16);
+    moveIfAt('b_tree2', 19, 15, 16, 18);
+    moveIfAt('b_tree3', 10, 17, 9, 18);
+    moveIfAt('b_field1', 14, 15, 13, 16);
+    moveIfAt('b_field2', 15, 15, 14, 16);
+    moveIfAt('b_field3', 16, 15, 15, 16);
+    moveIfAt('b_field4', 14, 16, 13, 17);
+    moveIfAt('b_field5', 15, 16, 14, 17);
+    moveIfAt('b_field6', 16, 16, 15, 17);
+
+    const oldStarterRoadUids = new Set(['b_road1', 'b_road2', 'b_road3', 'b_road4', 'b_road5']);
+    const hasOldRoads = state.buildings.some(
+      (b) => oldStarterRoadUids.has(b.uid) && b.x === 14 && b.y === 10
+    );
+    if (hasOldRoads) {
+      state.buildings = state.buildings.filter((b) => !oldStarterRoadUids.has(b.uid));
+      const newRoads: Array<[string, number, number]> = [
+        ['b_road1', 12, 9],
+        ['b_road2', 12, 10],
+        ['b_road3', 12, 11],
+        ['b_road4', 13, 11],
+        ['b_road5', 14, 11],
+        ['b_road6', 15, 11],
+        ['b_road7', 16, 11],
+        ['b_road8', 17, 11],
+        ['b_road9', 18, 11],
+      ];
+      for (const [uid, rx, ry] of newRoads) {
+        if (!state.buildings.some((b) => b.x === rx && b.y === ry)) {
+          state.buildings.push({ uid, defId: 'road', x: rx, y: ry });
+        }
+      }
+    }
+    state.mapVersion = 3;
   }
 
   if (!state.ship) {
@@ -334,28 +387,28 @@ export function createInitialTownshipState(now = Date.now()): TownshipState {
   const expansions = createDefaultExpansions();
 
   const buildings: PlacedBuilding[] = [
-    { uid: 'b_station', defId: 'station', x: 13, y: 8 },
-    { uid: 'b_barn', defId: 'barn', x: 11, y: 10 },
-    { uid: 'b_helipad', defId: 'helipad', x: 17, y: 10 },
+    { uid: 'b_station', defId: 'station', x: 12, y: 8 },
+    { uid: 'b_barn', defId: 'barn', x: 10, y: 10 },
+    { uid: 'b_helipad', defId: 'helipad', x: 19, y: 10 },
     {
       uid: 'b_feed',
       defId: 'feed_mill',
-      x: 11,
-      y: 12,
+      x: 10,
+      y: 13,
       factory: { queue: [], finished: [], maxSlots: 3 },
     },
     {
       uid: 'b_bakery',
       defId: 'bakery',
-      x: 13,
-      y: 12,
+      x: 12,
+      y: 13,
       factory: { queue: [], finished: [], maxSlots: 3 },
     },
     {
       uid: 'b_cowshed',
       defId: 'cowshed',
-      x: 11,
-      y: 14,
+      x: 10,
+      y: 16,
       animalFarm: {
         slots: [
           { state: 'ready', readyAt: now },
@@ -364,25 +417,29 @@ export function createInitialTownshipState(now = Date.now()): TownshipState {
         ],
       },
     },
-    { uid: 'b_cottage1', defId: 'cottage', x: 17, y: 12 },
-    { uid: 'b_cottage2', defId: 'cottage', x: 18, y: 12 },
-    // Roads
-    { uid: 'b_road1', defId: 'road', x: 14, y: 10 },
-    { uid: 'b_road2', defId: 'road', x: 14, y: 11 },
-    { uid: 'b_road3', defId: 'road', x: 14, y: 12 },
-    { uid: 'b_road4', defId: 'road', x: 15, y: 12 },
-    { uid: 'b_road5', defId: 'road', x: 16, y: 12 },
+    { uid: 'b_cottage1', defId: 'cottage', x: 17, y: 13 },
+    { uid: 'b_cottage2', defId: 'cottage', x: 19, y: 13 },
+    // Connected road linking station, barn, factories, monument plaza, cottages & helipad
+    { uid: 'b_road1', defId: 'road', x: 12, y: 9 },
+    { uid: 'b_road2', defId: 'road', x: 12, y: 10 },
+    { uid: 'b_road3', defId: 'road', x: 12, y: 11 },
+    { uid: 'b_road4', defId: 'road', x: 13, y: 11 },
+    { uid: 'b_road5', defId: 'road', x: 14, y: 11 },
+    { uid: 'b_road6', defId: 'road', x: 15, y: 11 },
+    { uid: 'b_road7', defId: 'road', x: 16, y: 11 },
+    { uid: 'b_road8', defId: 'road', x: 17, y: 11 },
+    { uid: 'b_road9', defId: 'road', x: 18, y: 11 },
     // Trees
-    { uid: 'b_tree1', defId: 'tree', x: 19, y: 10 },
-    { uid: 'b_tree2', defId: 'tree', x: 19, y: 15 },
-    { uid: 'b_tree3', defId: 'tree', x: 10, y: 17 },
+    { uid: 'b_tree1', defId: 'tree', x: 19, y: 16 },
+    { uid: 'b_tree2', defId: 'tree', x: 16, y: 18 },
+    { uid: 'b_tree3', defId: 'tree', x: 9, y: 18 },
     // 6 initial fields (3 ripe wheat, 3 empty)
-    { uid: 'b_field1', defId: 'field', x: 14, y: 15, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
-    { uid: 'b_field2', defId: 'field', x: 15, y: 15, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
-    { uid: 'b_field3', defId: 'field', x: 16, y: 15, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
-    { uid: 'b_field4', defId: 'field', x: 14, y: 16, field: { cropId: null, plantedAt: null, readyAt: null } },
-    { uid: 'b_field5', defId: 'field', x: 15, y: 16, field: { cropId: null, plantedAt: null, readyAt: null } },
-    { uid: 'b_field6', defId: 'field', x: 16, y: 16, field: { cropId: null, plantedAt: null, readyAt: null } },
+    { uid: 'b_field1', defId: 'field', x: 13, y: 16, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
+    { uid: 'b_field2', defId: 'field', x: 14, y: 16, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
+    { uid: 'b_field3', defId: 'field', x: 15, y: 16, field: { cropId: 'wheat', plantedAt: now - 20000, readyAt: now - 5000 } },
+    { uid: 'b_field4', defId: 'field', x: 13, y: 17, field: { cropId: null, plantedAt: null, readyAt: null } },
+    { uid: 'b_field5', defId: 'field', x: 14, y: 17, field: { cropId: null, plantedAt: null, readyAt: null } },
+    { uid: 'b_field6', defId: 'field', x: 15, y: 17, field: { cropId: null, plantedAt: null, readyAt: null } },
   ];
 
   const orders: HelicopterOrder[] = Array.from({ length: 6 }, (_, i) => generateOrder(1, i));
@@ -399,7 +456,7 @@ export function createInitialTownshipState(now = Date.now()): TownshipState {
 
   return {
     version: TOWNSHIP_SAVE_VERSION,
-    mapVersion: 2,
+    mapVersion: 3,
     townName: 'Alešov',
     level: 1,
     xp: 0,
