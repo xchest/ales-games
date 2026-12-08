@@ -1091,7 +1091,37 @@ body,
 
 /* Runner */
 .runner-modal {
-  max-width: 390px;
+  max-width: 520px;
+}
+
+.runner-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.runner-pill {
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f1f5f9;
+  border-radius: 9px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.runner-pill.active-gold {
+  border-color: rgba(234, 179, 8, 0.6);
+  color: #fef08a;
+}
+
+.runner-pill.active-ice {
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
 }
 
 .runner-canvas {

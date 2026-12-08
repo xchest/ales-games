@@ -719,8 +719,13 @@ export class TownshipApp {
         eraName: era.name,
         unitName: era.unitName,
         enemyName: era.enemyName,
-        onWin: () => {
-          this.handleActionResult(recordRunnerWin(this.state), () => audio.playLevelUp());
+        onWin: (bonusCoins) => {
+          const res = recordRunnerWin(this.state);
+          if (res.ok && bonusCoins > 0) {
+            this.state.coins += bonusCoins;
+            res.message = `${res.message} +${bonusCoins} 🪙 bonus z tratě`;
+          }
+          this.handleActionResult(res, () => audio.playLevelUp());
         },
         onClose: () => this.closeModal(),
       });
