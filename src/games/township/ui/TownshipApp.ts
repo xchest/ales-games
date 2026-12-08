@@ -101,6 +101,8 @@ type ActiveModal =
   | { type: 'era' }
   | { type: 'shop'; tab: 'farming' | 'factory' | 'town' | 'decor' }
   | { type: 'expansion'; zoneId: string }
+  | { type: 'play_hub' }
+  | { type: 'menu' }
   | { type: 'save' };
 
 export class TownshipApp {
@@ -211,22 +213,33 @@ export class TownshipApp {
 
         <header class="ts-hud" id="ts-hud"></header>
         <div class="ts-quest-pill hidden" id="ts-quest-pill"></div>
+        <aside class="ts-side-left" id="ts-side-left">
+          <button class="side-badge" data-act="events" title="Denní a týdenní eventy">
+            ${ICONS.events}
+            <span>Eventy</span>
+            <em class="badge hidden" id="badge-events">!</em>
+          </button>
+          <button class="side-badge" data-act="era" id="side-era-btn" title="Časová linie &amp; Monument">
+            <span id="side-era-ico">🗿</span>
+            <span id="side-era-label">Epocha</span>
+          </button>
+        </aside>
         <div class="ts-mode-banner hidden" id="ts-mode-banner"></div>
         <div class="ts-toast hidden" id="ts-toast"></div>
 
-        <nav class="ts-dock" id="ts-dock">
-          <button class="dock-btn" data-act="shop">${ICONS.shop}<span>Stavby</span></button>
-          <button class="dock-btn" data-act="match3">${ICONS.match3}<span>Kostičky</span></button>
-          <button class="dock-btn" data-act="runner">${ICONS.runner}<span>Vojáci</span></button>
-          <button class="dock-btn" data-act="farmland">${ICONS.star}<span>Sběr</span></button>
+        <div class="ts-corner-bl" id="ts-corner-bl">
+          <button class="dock-btn dock-btn-lg" data-act="shop">${ICONS.shop}<span>Stavby</span></button>
+          <button class="dock-btn" data-act="market">${ICONS.market}<span>Trh</span></button>
+          <button class="dock-btn" data-act="barn">${ICONS.barn}<span>Stodola</span></button>
+          <button class="dock-btn" data-act="move">${ICONS.move}<span>Přesun</span></button>
+        </div>
+
+        <div class="ts-corner-br" id="ts-corner-br">
           <button class="dock-btn" data-act="helipad">${ICONS.helipad}<span>Vrtulník</span><em class="badge hidden" id="badge-heli">0</em></button>
           <button class="dock-btn" data-act="train">${ICONS.train}<span>Vlak</span><em class="badge hidden" id="badge-train">!</em></button>
           <button class="dock-btn" data-act="ship">${ICONS.ship}<span>Loď</span></button>
-          <button class="dock-btn" data-act="barn">${ICONS.barn}<span>Stodola</span></button>
-          <button class="dock-btn" data-act="events">${ICONS.events}<span>Eventy</span><em class="badge hidden" id="badge-events">!</em></button>
-          <button class="dock-btn" data-act="market">${ICONS.market}<span>Trh</span></button>
-          <button class="dock-btn" data-act="move">${ICONS.move}<span>Přesun</span></button>
-        </nav>
+          <button class="play-fab" data-act="play-hub" title="Minihry">▶ <span id="play-fab-lvl">1</span></button>
+        </div>
 
         <div class="ts-modal-backdrop hidden" id="ts-modal"></div>
       </div>
@@ -250,54 +263,60 @@ export class TownshipApp {
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     void this.syncWithCloud(true);
 
-    this.root.querySelector('#ts-dock')!.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]');
-      if (!btn) return;
-      const act = btn.dataset.act;
-      audio.playPop();
-      if (act === 'shop') {
-        this.clearModes();
-        this.openModal({ type: 'shop', tab: 'farming' });
-      } else if (act === 'match3') {
-        this.clearModes();
-        this.openModal({ type: 'match3' });
-      } else if (act === 'runner') {
-        this.clearModes();
-        this.openModal({ type: 'runner' });
-      } else if (act === 'farmland') {
-        this.clearModes();
-        this.openModal({ type: 'farmland' });
-      } else if (act === 'events') {
-        this.clearModes();
-        this.openModal({ type: 'events' });
-      } else if (act === 'market') {
-        this.clearModes();
-        this.openModal({ type: 'market' });
-      } else if (act === 'move') {
-        if (this.moveUid || this.bannerEl.dataset.mode === 'move-pick') {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.act;
+        audio.playPop();
+        if (act === 'shop') {
           this.clearModes();
-        } else {
+          this.openModal({ type: 'shop', tab: 'farming' });
+        } else if (act === 'play-hub') {
           this.clearModes();
-          this.bannerEl.dataset.mode = 'move-pick';
-          this.updateModeBanner();
+          this.openModal({ type: 'play_hub' });
+        } else if (act === 'era') {
+          this.clearModes();
+          this.openModal({ type: 'era' });
+        } else if (act === 'match3') {
+          this.clearModes();
+          this.openModal({ type: 'match3' });
+        } else if (act === 'runner') {
+          this.clearModes();
+          this.openModal({ type: 'runner' });
+        } else if (act === 'farmland') {
+          this.clearModes();
+          this.openModal({ type: 'farmland' });
+        } else if (act === 'events') {
+          this.clearModes();
+          this.openModal({ type: 'events' });
+        } else if (act === 'market') {
+          this.clearModes();
+          this.openModal({ type: 'market' });
+        } else if (act === 'move') {
+          if (this.moveUid || this.bannerEl.dataset.mode === 'move-pick') {
+            this.clearModes();
+          } else {
+            this.clearModes();
+            this.bannerEl.dataset.mode = 'move-pick';
+            this.updateModeBanner();
+          }
+        } else if (act === 'helipad') {
+          this.clearModes();
+          this.openModal({ type: 'helipad' });
+        } else if (act === 'train') {
+          this.clearModes();
+          this.openModal({ type: 'train' });
+        } else if (act === 'ship') {
+          this.clearModes();
+          this.openModal({ type: 'ship' });
+        } else if (act === 'barn') {
+          this.clearModes();
+          this.openModal({ type: 'barn' });
+        } else if (act === 'chest') {
+          const res = claimBonusChest(this.state);
+          this.handleActionResult(res, () => audio.playCoin());
+          this.renderHud();
         }
-      } else if (act === 'helipad') {
-        this.clearModes();
-        this.openModal({ type: 'helipad' });
-      } else if (act === 'train') {
-        this.clearModes();
-        this.openModal({ type: 'train' });
-      } else if (act === 'ship') {
-        this.clearModes();
-        this.openModal({ type: 'ship' });
-      } else if (act === 'barn') {
-        this.clearModes();
-        this.openModal({ type: 'barn' });
-      } else if (act === 'chest') {
-        const res = claimBonusChest(this.state);
-        this.handleActionResult(res, () => audio.playCoin());
-        this.renderHud();
-      }
+      });
     });
 
     this.modalEl.addEventListener('click', (e) => {
@@ -558,16 +577,12 @@ export class TownshipApp {
 
   private renderHud(): void {
     const pop = getPopulation(this.state);
-    const barnUsed = getBarnUsed(this.state);
     const nextXp = xpForNextLevel(this.state.level);
     const xpPct = Math.min(100, Math.round((this.state.xp / nextXp) * 100));
-
     const era = getEra(this.state.eraIndex ?? 0);
 
     this.hudEl.innerHTML = `
       <div class="hud-left">
-        <button class="hud-chip hud-hub" id="btn-hub" title="Zpět na výběr her">${ICONS.home}</button>
-        <button class="hud-chip hud-btn" id="btn-era" title="Časová linie &amp; Monument">${era.monumentIcon} ${era.name}</button>
         <div class="hud-chip hud-lvl">
           <strong>${ICONS.star} ${this.state.level}</strong>
           <div class="xp-bar"><div class="xp-fill" style="width:${xpPct}%"></div></div>
@@ -575,35 +590,24 @@ export class TownshipApp {
         <div class="hud-chip">${ICONS.pop} ${pop.current}/${pop.cap}</div>
       </div>
       <div class="hud-right">
-        <div class="hud-chip">${ICONS.coin} ${this.state.coins}</div>
+        <div class="hud-chip">${ICONS.coin} ${this.state.coins.toLocaleString('cs-CZ')}</div>
         <div class="hud-chip">${ICONS.tcash} ${this.state.tcash}</div>
-        <div class="hud-chip">${ICONS.barn} ${barnUsed}/${this.state.barnCapacity}</div>
-        <button class="hud-chip hud-btn" id="btn-rot" title="Otočit 2.5D kameru o 90°">${ICONS.rotate}</button>
-        <button class="hud-chip hud-btn" id="btn-save" title="Uložení / Přenos PC↔Mobil">${ICONS.save}</button>
-        <button class="hud-chip hud-btn" id="btn-mute" title="Zvuk">${audio.isMuted() ? ICONS.soundOff : ICONS.soundOn}</button>
+        <button class="hud-chip hud-btn" id="btn-menu" title="Menu &amp; Nastavení">☰</button>
       </div>
     `;
 
-    this.hudEl.querySelector('#btn-hub')?.addEventListener('click', () => {
-      this.saveState();
-      this.onBackToHub();
-    });
-    this.hudEl.querySelector('#btn-era')?.addEventListener('click', () => {
+    this.hudEl.querySelector('#btn-menu')?.addEventListener('click', () => {
       audio.playPop();
-      this.openModal({ type: 'era' });
+      this.openModal({ type: 'menu' });
     });
-    this.hudEl.querySelector('#btn-rot')?.addEventListener('click', () => {
-      audio.playPop();
-      this.renderer.rotateCamera();
-    });
-    this.hudEl.querySelector('#btn-save')?.addEventListener('click', () => {
-      audio.playPop();
-      this.openModal({ type: 'save' });
-    });
-    this.hudEl.querySelector('#btn-mute')?.addEventListener('click', () => {
-      audio.toggleMute();
-      this.renderHud();
-    });
+
+    const playLvlEl = this.root.querySelector('#play-fab-lvl');
+    if (playLvlEl) playLvlEl.textContent = String(this.state.match3Level);
+
+    const eraIco = this.root.querySelector('#side-era-ico');
+    const eraLbl = this.root.querySelector('#side-era-label');
+    if (eraIco) eraIco.textContent = era.monumentIcon;
+    if (eraLbl) eraLbl.textContent = `${era.name.split(':')[0]} (${this.state.monumentStage ?? 0}/3)`;
 
     // Update dock badges
     const readyOrders = this.state.orders.filter((o) => canFulfillOrder(this.state, o)).length;
@@ -744,6 +748,10 @@ export class TownshipApp {
       this.renderShopModal(this.modal.tab);
     } else if (this.modal.type === 'expansion') {
       this.renderExpansionModal(this.modal.zoneId);
+    } else if (this.modal.type === 'play_hub') {
+      this.renderPlayHubModal();
+    } else if (this.modal.type === 'menu') {
+      this.renderMenuModal();
     } else if (this.modal.type === 'save') {
       this.renderSaveModal();
     }
@@ -1273,6 +1281,110 @@ export class TownshipApp {
     });
   }
 
+  private getShopSpriteKey(defId: string): string | null {
+    const era = getEra(this.state.eraIndex ?? 0);
+    if (defId === 'field') return 'field_empty';
+    if (defId === 'barn') return 'barn';
+    if (defId === 'bakery' || defId === 'pizzeria' || defId === 'chocolatier') return 'bakery';
+    if (defId === 'feed_mill' || defId === 'dairy' || defId === 'sugar_factory' || defId === 'textile' || defId === 'windmill') {
+      return 'feed_mill';
+    }
+    if (defId === 'cowshed' || defId === 'chicken_coop' || defId === 'sheep_farm' || defId === 'apiary') {
+      return 'cowshed';
+    }
+    if (defId === 'cottage') return era.spriteOverrides?.cottage ?? 'cottage';
+    if (defId === 'house' || defId === 'villa' || defId === 'apartment' || defId === 'cafe' || defId === 'school' || defId === 'cinema' || defId === 'hospital') {
+      return era.spriteOverrides?.house ?? 'house';
+    }
+    if (defId === 'station') return 'station';
+    if (defId === 'helipad') return 'helipad';
+    if (defId === 'tree') return era.spriteOverrides?.tree ?? 'tree';
+    return null;
+  }
+
+  private renderPlayHubModal(): void {
+    const era = getEra(this.state.eraIndex ?? 0);
+    this.modalEl.innerHTML = `
+      <div class="ts-modal ts-modal-wide">
+        <div class="modal-head">
+          <h3>🎮 Minihry &amp; Výpravy</h3>
+          <button class="modal-close" id="m-close">✕</button>
+        </div>
+        <div class="play-hub-grid">
+          <div class="play-hub-card">
+            <div class="play-hub-ico">🧩</div>
+            <strong>Kostičky</strong>
+            <div class="muted">Level ${this.state.match3Level} • Série ${this.state.match3Streak ?? 0}</div>
+            <p>Tvarované desky, power-upy, boostery a drahokamy. Odměna: mince + T-Cash + eventové hvězdy.</p>
+            <button class="btn-primary" id="hub-go-m3">HRÁT</button>
+          </div>
+          <div class="play-hub-card">
+            <div class="play-hub-ico">⚔️</div>
+            <strong>${era.unitName}</strong>
+            <div class="muted">Vlna ${this.state.runnerStage} • vs ${era.enemyName}</div>
+            <p>Taktický postup po cestě: rozbíjej bedny se zbraněmi, vyhýbej se pastím a poraz bosse.</p>
+            <button class="btn-primary" id="hub-go-run">HRÁT</button>
+          </div>
+          <div class="play-hub-card">
+            <div class="play-hub-ico">🧺</div>
+            <strong>Farmland Sběr</strong>
+            <div class="muted">Ostrov ${era.name.split(':')[0]}</div>
+            <p>Sbírej úrodu do batohu, nos ji do stodoly a vydělávej mince pro rozvoj města.</p>
+            <button class="btn-primary" id="hub-go-farm">HRÁT</button>
+          </div>
+        </div>
+      </div>
+    `;
+    this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.querySelector('#hub-go-m3')?.addEventListener('click', () => {
+      audio.playPop();
+      this.openModal({ type: 'match3' });
+    });
+    this.modalEl.querySelector('#hub-go-run')?.addEventListener('click', () => {
+      audio.playPop();
+      this.openModal({ type: 'runner' });
+    });
+    this.modalEl.querySelector('#hub-go-farm')?.addEventListener('click', () => {
+      audio.playPop();
+      this.openModal({ type: 'farmland' });
+    });
+  }
+
+  private renderMenuModal(): void {
+    this.modalEl.innerHTML = `
+      <div class="ts-modal">
+        <div class="modal-head">
+          <h3>⚙️ Menu &amp; Nastavení</h3>
+          <button class="modal-close" id="m-close">✕</button>
+        </div>
+        <div class="barn-list">
+          <button class="btn-secondary" id="menu-rot">${ICONS.rotate} Otočit 2.5D kameru o 90°</button>
+          <button class="btn-secondary" id="menu-save">${ICONS.save} Cloud Save &amp; Záloha</button>
+          <button class="btn-secondary" id="menu-mute">${audio.isMuted() ? ICONS.soundOff : ICONS.soundOn} Zvuk: ${audio.isMuted() ? 'Vypnuto' : 'Zapnuto'}</button>
+          <button class="btn-secondary" id="menu-hub">${ICONS.home} Zpět na výběr her</button>
+        </div>
+      </div>
+    `;
+    this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.querySelector('#menu-rot')?.addEventListener('click', () => {
+      audio.playPop();
+      this.renderer.rotateCamera();
+    });
+    this.modalEl.querySelector('#menu-save')?.addEventListener('click', () => {
+      audio.playPop();
+      this.openModal({ type: 'save' });
+    });
+    this.modalEl.querySelector('#menu-mute')?.addEventListener('click', () => {
+      audio.toggleMute();
+      this.renderMenuModal();
+    });
+    this.modalEl.querySelector('#menu-hub')?.addEventListener('click', () => {
+      this.saveState();
+      this.closeModal();
+      this.onBackToHub();
+    });
+  }
+
   private renderShopModal(tab: 'farming' | 'factory' | 'town' | 'decor'): void {
     const items = Object.values(BUILDINGS).filter((def) => {
       if (def.costCoins === 0 && def.maxCount === 1) return false;
@@ -1305,10 +1417,15 @@ export class TownshipApp {
                     .map(([id, q]) => `${ITEMS[id]?.icon ?? id} ${q}`)
                     .join(' ')
                 : '';
+              const spriteKey = this.getShopSpriteKey(def.id);
               return `
                 <div class="shop-card ${locked || maxed ? 'locked' : ''}">
                   <div class="shop-top">
-                    <span class="shop-ico">${def.icon}</span>
+                    ${
+                      spriteKey
+                        ? `<img class="shop-sprite" src="./sprites/${spriteKey}.png" alt="${def.name}" />`
+                        : `<span class="shop-ico">${def.icon}</span>`
+                    }
                     <span class="shop-count">${count}/${def.maxCount}</span>
                   </div>
                   <strong>${def.name}</strong>
@@ -1321,6 +1438,10 @@ export class TownshipApp {
               `;
             })
             .join('')}
+        </div>
+        <div class="shop-footer-bar">
+          <span>${ICONS.coin} ${this.state.coins.toLocaleString('cs-CZ')}</span>
+          <span>${ICONS.tcash} ${this.state.tcash}</span>
         </div>
       </div>
     `;

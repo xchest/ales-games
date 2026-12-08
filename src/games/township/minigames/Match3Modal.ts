@@ -33,11 +33,14 @@ const TILE_VISUALS = [
   },
 ];
 
-type SpecialKind = 'none' | 'rocket' | 'bomb';
+type SpecialKind = 'none' | 'rocket_h' | 'rocket_v' | 'bomb' | 'rainbow';
+type StartBooster = 'rocket_h' | 'bomb' | 'rainbow';
+type ActiveTool = 'hammer' | 'row' | 'col' | null;
 
 interface Cell {
-  kind: number;
+  kind: number; // -1 = crate, -2 = blocked void
   special: SpecialKind;
+  blocked?: boolean;
 }
 
 export interface Match3Options {
@@ -60,63 +63,142 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   const goalNeedB = 12 + opts.level * 3;
   const crateTarget = opts.level >= 2 ? Math.min(8, 2 + opts.level) : 0;
 
+  let currentLevel = opts.level;
+  let phase: 'launch' | 'playing' | 'won' | 'lost' = 'launch';
+  let startBooster: StartBooster = 'rocket_h';
   let movesLeft = maxMoves;
   let collectedA = 0;
   let collectedB = 0;
   let cratesBroken = 0;
+  let comboCount = 0;
   let selected: { r: number; c: number } | null = null;
   let busy = false;
-  let finished = false;
   let dragStart: { r: number; c: number; x: number; y: number } | null = null;
+
+  let activeTool: ActiveTool = null;
+  let boosters = { hammer: 2, row: 1, col: 1, shuffle: 1 };
 
   const grid: (Cell | null)[][] = Array.from({ length: SIZE }, () =>
     Array.from({ length: SIZE }, () => null)
   );
+
+  function isBlockedCell(r: number, c: number): boolean {
+    const pattern = currentLevel % 4;
+    if (pattern === 0) {
+      return (r === 0 || r === SIZE - 1) && (c === 0 || c === SIZE - 1);
+    }
+    if (pattern === 1) {
+      return (r === 3 || r === 4) && (c === 3 || c === 4);
+    }
+    if (pattern === 2) {
+      return (r === 3 || r === 4) && (c === 0 || c === SIZE - 1);
+    }
+    return false;
+  }
 
   function randomTile(): Cell {
     return { kind: Math.floor(Math.random() * numColors), special: 'none' };
   }
 
   function initBoard(): void {
+    movesLeft = maxMoves;
+    collectedA = 0;
+    collectedB = 0;
+    cratesBroken = 0;
+    comboCount = 0;
+    selected = null;
+    busy = false;
+    activeTool = null;
+    boosters = { hammer: 2, row: 1, col: 1, shuffle: 1 };
+
     for (let r = 0; r < SIZE; r++) {
       for (let c = 0; c < SIZE; c++) {
+        if (isBlockedCell(r, c)) {
+          grid[r][c] = { kind: -2, special: 'none', blocked: true };
+          continue;
+        }
         let cell = randomTile();
         while (
-          (c >= 2 && grid[r][c - 1]?.kind === cell.kind && grid[r][c - 2]?.kind === cell.kind) ||
-          (r >= 2 && grid[r - 1][c]?.kind === cell.kind && grid[r - 2][c]?.kind === cell.kind)
+          (c >= 2 &&
+            !grid[r][c - 1]?.blocked &&
+            !grid[r][c - 2]?.blocked &&
+            grid[r][c - 1]?.kind === cell.kind &&
+            grid[r][c - 2]?.kind === cell.kind) ||
+          (r >= 2 &&
+            !grid[r - 1][c]?.blocked &&
+            !grid[r - 2][c]?.blocked &&
+            grid[r - 1][c]?.kind === cell.kind &&
+            grid[r - 2][c]?.kind === cell.kind)
         ) {
           cell = randomTile();
         }
         grid[r][c] = cell;
       }
     }
+
+    // Place crates (and diagonal crates on pattern 3)
+    const pattern = currentLevel % 4;
     let placed = 0;
-    while (placed < crateTarget) {
-      const rr = 2 + Math.floor(Math.random() * (SIZE - 3));
+    if (pattern === 3 && crateTarget > 0) {
+      for (let i = 1; i < SIZE - 1 && placed < crateTarget; i++) {
+        const rr = i;
+        const cc = i;
+        if (!grid[rr][cc]?.blocked) {
+          grid[rr][cc] = { kind: -1, special: 'none' };
+          placed++;
+        }
+      }
+    }
+    let guard = 0;
+    while (placed < crateTarget && guard < 120) {
+      guard++;
+      const rr = 1 + Math.floor(Math.random() * (SIZE - 2));
       const cc = 1 + Math.floor(Math.random() * (SIZE - 2));
-      if (grid[rr][cc]?.kind !== -1) {
+      const cur = grid[rr][cc];
+      if (cur && !cur.blocked && cur.kind !== -1) {
         grid[rr][cc] = { kind: -1, special: 'none' };
         placed++;
       }
     }
+
+    // Place chosen start booster on a random active gem
+    const candidates: Array<{ r: number; c: number }> = [];
+    for (let r = 1; r < SIZE - 1; r++) {
+      for (let c = 1; c < SIZE - 1; c++) {
+        const cur = grid[r][c];
+        if (cur && !cur.blocked && cur.kind >= 0) {
+          candidates.push({ r, c });
+        }
+      }
+    }
+    if (candidates.length > 0) {
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      const cell = grid[pick.r][pick.c]!;
+      cell.special = startBooster;
+    }
   }
 
   function findMatches(): { cells: Set<string>; specials: { r: number; c: number; kind: number; special: SpecialKind }[] } {
+    const hRuns: Array<{ r: number; start: number; len: number; kind: number }> = [];
+    const vRuns: Array<{ c: number; start: number; len: number; kind: number }> = [];
     const matched = new Set<string>();
-    const specials: { r: number; c: number; kind: number; special: SpecialKind }[] = [];
+    const hSet = new Set<string>();
+    const vSet = new Set<string>();
 
     for (let r = 0; r < SIZE; r++) {
       let run = 1;
       for (let c = 1; c <= SIZE; c++) {
         const cur = c < SIZE ? grid[r][c] : null;
         const prev = grid[r][c - 1];
-        if (cur && prev && cur.kind >= 0 && cur.kind === prev.kind) {
+        if (cur && prev && !cur.blocked && !prev.blocked && cur.kind >= 0 && cur.kind === prev.kind) {
           run++;
         } else {
-          if (run >= 3 && prev && prev.kind >= 0) {
-            for (let k = c - run; k < c; k++) matched.add(`${r},${k}`);
-            if (run === 4) specials.push({ r, c: c - 2, kind: prev.kind, special: 'rocket' });
-            if (run >= 5) specials.push({ r, c: c - 3, kind: prev.kind, special: 'bomb' });
+          if (run >= 3 && prev && !prev.blocked && prev.kind >= 0) {
+            hRuns.push({ r, start: c - run, len: run, kind: prev.kind });
+            for (let k = c - run; k < c; k++) {
+              matched.add(`${r},${k}`);
+              hSet.add(`${r},${k}`);
+            }
           }
           run = 1;
         }
@@ -128,16 +210,53 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       for (let r = 1; r <= SIZE; r++) {
         const cur = r < SIZE ? grid[r][c] : null;
         const prev = grid[r - 1][c];
-        if (cur && prev && cur.kind >= 0 && cur.kind === prev.kind) {
+        if (cur && prev && !cur.blocked && !prev.blocked && cur.kind >= 0 && cur.kind === prev.kind) {
           run++;
         } else {
-          if (run >= 3 && prev && prev.kind >= 0) {
-            for (let k = r - run; k < r; k++) matched.add(`${k},${c}`);
-            if (run === 4) specials.push({ r: r - 2, c, kind: prev.kind, special: 'rocket' });
-            if (run >= 5) specials.push({ r: r - 3, c, kind: prev.kind, special: 'bomb' });
+          if (run >= 3 && prev && !prev.blocked && prev.kind >= 0) {
+            vRuns.push({ c, start: r - run, len: run, kind: prev.kind });
+            for (let k = r - run; k < r; k++) {
+              matched.add(`${k},${c}`);
+              vSet.add(`${k},${c}`);
+            }
           }
           run = 1;
         }
+      }
+    }
+
+    const specials: { r: number; c: number; kind: number; special: SpecialKind }[] = [];
+    const usedPos = new Set<string>();
+
+    // T / L intersections -> Bomb
+    for (const key of hSet) {
+      if (vSet.has(key)) {
+        const [rs, cs] = key.split(',').map(Number);
+        const k = grid[rs][cs]?.kind ?? 0;
+        specials.push({ r: rs, c: cs, kind: k, special: 'bomb' });
+        usedPos.add(key);
+      }
+    }
+
+    for (const hr of hRuns) {
+      const midC = hr.start + Math.floor(hr.len / 2);
+      const key = `${hr.r},${midC}`;
+      if (usedPos.has(key)) continue;
+      if (hr.len >= 5) {
+        specials.push({ r: hr.r, c: midC, kind: hr.kind, special: 'rainbow' });
+      } else if (hr.len === 4) {
+        specials.push({ r: hr.r, c: midC, kind: hr.kind, special: 'rocket_v' });
+      }
+    }
+
+    for (const vr of vRuns) {
+      const midR = vr.start + Math.floor(vr.len / 2);
+      const key = `${midR},${vr.c}`;
+      if (usedPos.has(key)) continue;
+      if (vr.len >= 5) {
+        specials.push({ r: midR, c: vr.c, kind: vr.kind, special: 'rainbow' });
+      } else if (vr.len === 4) {
+        specials.push({ r: midR, c: vr.c, kind: vr.kind, special: 'rocket_h' });
       }
     }
 
@@ -146,7 +265,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
   function clearCell(r: number, c: number, extraClears: Set<string>): void {
     const cell = grid[r]?.[c];
-    if (!cell) return;
+    if (!cell || cell.blocked) return;
     if (cell.kind === -1) {
       cratesBroken++;
       grid[r][c] = null;
@@ -155,17 +274,23 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     if (cell.kind === goalTypeA) collectedA++;
     if (cell.kind === goalTypeB) collectedB++;
 
-    if (cell.special === 'rocket') {
-      for (let i = 0; i < SIZE; i++) {
-        extraClears.add(`${r},${i}`);
-        extraClears.add(`${i},${c}`);
-      }
+    if (cell.special === 'rocket_h') {
+      for (let i = 0; i < SIZE; i++) extraClears.add(`${r},${i}`);
+    } else if (cell.special === 'rocket_v') {
+      for (let i = 0; i < SIZE; i++) extraClears.add(`${i},${c}`);
     } else if (cell.special === 'bomb') {
       for (let dr = -1; dr <= 1; dr++) {
         for (let dc = -1; dc <= 1; dc++) {
-          if (r + dr >= 0 && r + dr < SIZE && c + dc >= 0 && c + dc < SIZE) {
-            extraClears.add(`${r + dr},${c + dc}`);
-          }
+          const rr = r + dr;
+          const cc = c + dc;
+          if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE) extraClears.add(`${rr},${cc}`);
+        }
+      }
+    } else if (cell.special === 'rainbow') {
+      const targetKind = cell.kind;
+      for (let rr = 0; rr < SIZE; rr++) {
+        for (let cc = 0; cc < SIZE; cc++) {
+          if (grid[rr][cc]?.kind === targetKind) extraClears.add(`${rr},${cc}`);
         }
       }
     }
@@ -174,100 +299,176 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
   function applyGravity(): void {
     for (let c = 0; c < SIZE; c++) {
-      let writeR = SIZE - 1;
-      for (let r = SIZE - 1; r >= 0; r--) {
-        if (grid[r][c] !== null) {
-          grid[writeR][c] = grid[r][c];
-          if (writeR !== r) grid[r][c] = null;
-          writeR--;
-        }
+      const activeRows: number[] = [];
+      const surviving: Cell[] = [];
+      for (let r = 0; r < SIZE; r++) {
+        const cur = grid[r][c];
+        if (cur?.blocked) continue;
+        activeRows.push(r);
+        if (cur) surviving.push(cur);
       }
-      for (let r = writeR; r >= 0; r--) {
-        grid[r][c] = randomTile();
+      const missing = activeRows.length - surviving.length;
+      const newTiles = Array.from({ length: missing }, () => randomTile());
+      const combined = [...newTiles, ...surviving];
+      for (let idx = 0; idx < activeRows.length; idx++) {
+        grid[activeRows[idx]][c] = combined[idx];
       }
     }
   }
 
-  function isGoalMet(): boolean {
-    return collectedA >= goalNeedA && collectedB >= goalNeedB && cratesBroken >= crateTarget;
+  function checkEndState(): void {
+    if (phase !== 'playing') return;
+    const wonGoals = collectedA >= goalNeedA && collectedB >= goalNeedB && cratesBroken >= crateTarget;
+    if (wonGoals) {
+      phase = 'won';
+      audio.playLevelUp();
+      opts.onWin();
+      return;
+    }
+    if (movesLeft <= 0) {
+      phase = 'lost';
+      audio.playError();
+    }
   }
 
-  async function resolveBoard(): Promise<void> {
+  async function resolveAllClears(initialSet: Set<string>, createdSpecials: { r: number; c: number; kind: number; special: SpecialKind }[] = []): Promise<void> {
     busy = true;
-    while (true) {
-      const { cells, specials } = findMatches();
-      if (cells.size === 0) break;
+    let toClear = new Set(initialSet);
+    let firstPass = true;
 
+    while (toClear.size > 0) {
+      comboCount++;
       audio.playPop();
       const extra = new Set<string>();
-      const crateHits = new Set<string>();
+      const clearedSet = new Set<string>();
 
-      for (const key of cells) {
+      for (const key of toClear) {
+        const [r, c] = key.split(',').map(Number);
+        if (clearedSet.has(key)) continue;
+        clearedSet.add(key);
+        clearCell(r, c, extra);
+      }
+
+      // Chain-trigger any specials caught in explosions
+      while (extra.size > 0) {
+        const batch = Array.from(extra);
+        extra.clear();
+        for (const key of batch) {
+          if (clearedSet.has(key)) continue;
+          clearedSet.add(key);
+          const [r, c] = key.split(',').map(Number);
+          clearCell(r, c, extra);
+        }
+      }
+
+      // Break adjacent crates next to cleared matches
+      for (const key of clearedSet) {
         const [r, c] = key.split(',').map(Number);
         for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const nr = r + dr;
           const nc = c + dc;
-          if (grid[nr]?.[nc]?.kind === -1) crateHits.add(`${nr},${nc}`);
+          if (grid[nr]?.[nc]?.kind === -1) {
+            cratesBroken++;
+            grid[nr][nc] = null;
+          }
         }
-        clearCell(r, c, extra);
       }
-      for (const key of extra) {
-        const [r, c] = key.split(',').map(Number);
-        clearCell(r, c, new Set());
-      }
-      for (const key of crateHits) {
-        const [r, c] = key.split(',').map(Number);
-        clearCell(r, c, new Set());
-      }
-      for (const sp of specials) {
-        grid[sp.r][sp.c] = { kind: sp.kind, special: sp.special };
+
+      if (firstPass) {
+        for (const sp of createdSpecials) {
+          if (!grid[sp.r][sp.c]?.blocked) {
+            grid[sp.r][sp.c] = { kind: sp.kind, special: sp.special };
+          }
+        }
+        firstPass = false;
       }
 
       applyGravity();
       render();
-      await new Promise((res) => setTimeout(res, 180));
+      await new Promise((r) => setTimeout(r, 175));
+
+      const next = findMatches();
+      toClear = next.cells;
+      createdSpecials = next.specials;
     }
 
     busy = false;
-    if (isGoalMet() && !finished) {
-      finished = true;
-      audio.playLevelUp();
-      opts.onWin();
-      render();
-      return;
-    }
-    if (movesLeft <= 0 && !finished) {
-      render();
-    }
+    checkEndState();
+    render();
   }
 
   async function trySwap(r1: number, c1: number, r2: number, c2: number): Promise<void> {
-    if (busy || finished || movesLeft <= 0) return;
-    if (Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1) return;
+    if (busy || phase !== 'playing') return;
+    const dist = Math.abs(r1 - r2) + Math.abs(c1 - c2);
+    if (dist !== 1) return;
+
     const a = grid[r1][c1];
     const b = grid[r2][c2];
-    if (!a || !b || a.kind === -1 || b.kind === -1) return;
+    if (!a || !b || a.blocked || b.blocked || a.kind < 0 || b.kind < 0) return;
 
     grid[r1][c1] = b;
     grid[r2][c2] = a;
+    comboCount = 0;
 
-    if (a.special !== 'none' || b.special !== 'none') {
+    // Rainbow swap with any gem
+    if (a.special === 'rainbow' || b.special === 'rainbow') {
       movesLeft--;
-      const extra = new Set<string>();
-      if (a.special !== 'none') clearCell(r2, c2, extra);
-      if (b.special !== 'none') clearCell(r1, c1, extra);
-      for (const k of extra) {
-        const [rr, cc] = k.split(',').map(Number);
-        clearCell(rr, cc, new Set());
+      selected = null;
+      const clearSet = new Set<string>([`${r1},${c1}`, `${r2},${c2}`]);
+      if (a.special === 'rainbow' && b.special === 'rainbow') {
+        for (let r = 0; r < SIZE; r++) {
+          for (let c = 0; c < SIZE; c++) {
+            if (!grid[r][c]?.blocked) clearSet.add(`${r},${c}`);
+          }
+        }
+      } else {
+        const targetKind = a.special === 'rainbow' ? b.kind : a.kind;
+        for (let r = 0; r < SIZE; r++) {
+          for (let c = 0; c < SIZE; c++) {
+            if (grid[r][c]?.kind === targetKind) clearSet.add(`${r},${c}`);
+          }
+        }
       }
-      applyGravity();
-      render();
-      await resolveBoard();
+      await resolveAllClears(clearSet);
       return;
     }
 
-    const { cells } = findMatches();
-    if (cells.size === 0) {
+    // Two specials swapped together -> immediate super-combo!
+    if (a.special !== 'none' && b.special !== 'none') {
+      movesLeft--;
+      selected = null;
+      const clearSet = new Set<string>();
+      const isDoubleBomb = a.special === 'bomb' && b.special === 'bomb';
+      const hasBomb = a.special === 'bomb' || b.special === 'bomb';
+      const isDoubleRocket = !hasBomb;
+
+      if (isDoubleBomb) {
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            const rr = r2 + dr;
+            const cc = c2 + dc;
+            if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE) clearSet.add(`${rr},${cc}`);
+          }
+        }
+      } else if (hasBomb) {
+        for (let d = -1; d <= 1; d++) {
+          for (let i = 0; i < SIZE; i++) {
+            if (r2 + d >= 0 && r2 + d < SIZE) clearSet.add(`${r2 + d},${i}`);
+            if (c2 + d >= 0 && c2 + d < SIZE) clearSet.add(`${i},${c2 + d}`);
+          }
+        }
+      } else if (isDoubleRocket) {
+        for (let i = 0; i < SIZE; i++) {
+          clearSet.add(`${r2},${i}`);
+          clearSet.add(`${i},${c2}`);
+        }
+      }
+      await resolveAllClears(clearSet);
+      return;
+    }
+
+    const first = findMatches();
+    if (first.cells.size === 0) {
       grid[r1][c1] = a;
       grid[r2][c2] = b;
       audio.playError();
@@ -276,150 +477,293 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     }
 
     movesLeft--;
+    selected = null;
+    await resolveAllClears(first.cells, first.specials);
+  }
+
+  async function applyActiveTool(r: number, c: number): Promise<void> {
+    const cell = grid[r]?.[c];
+    if (!cell || cell.blocked || !activeTool || busy || phase !== 'playing') return;
+
+    const clearSet = new Set<string>();
+    if (activeTool === 'hammer' && boosters.hammer > 0) {
+      boosters.hammer--;
+      clearSet.add(`${r},${c}`);
+    } else if (activeTool === 'row' && boosters.row > 0) {
+      boosters.row--;
+      for (let cc = 0; cc < SIZE; cc++) clearSet.add(`${r},${cc}`);
+    } else if (activeTool === 'col' && boosters.col > 0) {
+      boosters.col--;
+      for (let rr = 0; rr < SIZE; rr++) clearSet.add(`${rr},${c}`);
+    }
+    activeTool = null;
+    if (clearSet.size > 0) {
+      comboCount = 0;
+      await resolveAllClears(clearSet);
+    }
+  }
+
+  function shuffleBoard(): void {
+    if (busy || phase !== 'playing' || boosters.shuffle <= 0) return;
+    boosters.shuffle--;
+    const positions: Array<{ r: number; c: number }> = [];
+    const gems: Cell[] = [];
+    for (let r = 0; r < SIZE; r++) {
+      for (let c = 0; c < SIZE; c++) {
+        const cur = grid[r][c];
+        if (cur && !cur.blocked && cur.kind >= 0) {
+          positions.push({ r, c });
+          gems.push(cur);
+        }
+      }
+    }
+    for (let i = gems.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [gems[i], gems[j]] = [gems[j], gems[i]];
+    }
+    positions.forEach((pos, idx) => {
+      grid[pos.r][pos.c] = gems[idx];
+    });
+    audio.playChime();
     render();
-    await resolveBoard();
   }
 
   function render(): void {
-    const tA = TILE_VISUALS[goalTypeA];
-    const tB = TILE_VISUALS[goalTypeB];
-    const won = isGoalMet();
-    const lost = movesLeft <= 0 && !won;
+    const visA = TILE_VISUALS[goalTypeA];
+    const visB = TILE_VISUALS[goalTypeB];
+    const remA = Math.max(0, goalNeedA - collectedA);
+    const remB = Math.max(0, goalNeedB - collectedB);
+    const remCrates = Math.max(0, crateTarget - cratesBroken);
+
+    if (phase === 'launch') {
+      container.classList.remove('hidden');
+      container.innerHTML = `
+        <div class="ts-modal m3-modal">
+          <div class="modal-head">
+            <h3>🧩 Kostičky — Level ${currentLevel}</h3>
+            <button class="modal-close" id="m3-close">✕</button>
+          </div>
+          <div class="m3-launch-card">
+            <div class="m3-launch-sub">Série výher: 🔥 ${opts.streak} • Tahy: ${maxMoves}</div>
+            <div class="m3-launch-goals">
+              <div class="m3-goal-chip">${visA.svg} <span>${goalNeedA}×</span></div>
+              <div class="m3-goal-chip">${visB.svg} <span>${goalNeedB}×</span></div>
+              ${crateTarget > 0 ? `<div class="m3-goal-chip"><img src="./sprites/m3_crate.png" class="m3-crate-mini" alt="Bedna"/> <span>${crateTarget}×</span></div>` : ''}
+            </div>
+            <div class="m3-launch-label">Vyber startovní booster zdarma:</div>
+            <div class="m3-launch-boosters">
+              <button class="m3-booster-btn ${startBooster === 'rocket_h' ? 'active' : ''}" data-sb="rocket_h">🚀<span>Raketa</span></button>
+              <button class="m3-booster-btn ${startBooster === 'bomb' ? 'active' : ''}" data-sb="bomb">💣<span>Dynamit</span></button>
+              <button class="m3-booster-btn ${startBooster === 'rainbow' ? 'active' : ''}" data-sb="rainbow">🪩<span>Duhová</span></button>
+            </div>
+            <button class="btn-primary m3-play-big" id="m3-start-btn">HRÁT LEVEL ${currentLevel}</button>
+          </div>
+        </div>
+      `;
+      container.querySelector('#m3-close')?.addEventListener('click', opts.onClose);
+      container.querySelectorAll<HTMLButtonElement>('[data-sb]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          audio.playPop();
+          startBooster = btn.dataset.sb as StartBooster;
+          render();
+        });
+      });
+      container.querySelector('#m3-start-btn')?.addEventListener('click', () => {
+        audio.playChime();
+        initBoard();
+        phase = 'playing';
+        render();
+      });
+      return;
+    }
 
     container.classList.remove('hidden');
     container.innerHTML = `
-      <div class="ts-modal">
+      <div class="ts-modal m3-modal">
         <div class="modal-head">
-          <h3>🧩 Kostičky — Úroveň ${opts.level} ${opts.streak >= 2 ? `<small>🔥 Série ×${opts.streak}</small>` : ''}</h3>
+          <h3>🧩 Kostičky — Level ${currentLevel}</h3>
           <button class="modal-close" id="m3-close">✕</button>
         </div>
-
-        <div class="m3-hud">
-          <div class="m3-goals">
-            <span class="m3-goal-chip">${tA.svg} ${Math.min(collectedA, goalNeedA)}/${goalNeedA}</span>
-            <span class="m3-goal-chip">${tB.svg} ${Math.min(collectedB, goalNeedB)}/${goalNeedB}</span>
-            ${crateTarget > 0 ? `<span class="m3-goal-chip"><img src="./sprites/m3_crate.png" class="m3-crate-mini" alt="Bedna" /> ${Math.min(cratesBroken, crateTarget)}/${crateTarget}</span>` : ''}
+        <div class="m3-arena">
+          <div class="m3-side-left">
+            <div class="m3-moves-box ${movesLeft <= 5 ? 'low' : ''}">
+              <span class="m3-moves-lbl">TAHY</span>
+              <strong>${movesLeft}</strong>
+            </div>
+            <div class="m3-goals-col">
+              <div class="m3-goal-row">${visA.svg} <strong>${remA === 0 ? '✅' : remA}</strong></div>
+              <div class="m3-goal-row">${visB.svg} <strong>${remB === 0 ? '✅' : remB}</strong></div>
+              ${crateTarget > 0 ? `<div class="m3-goal-row"><img src="./sprites/m3_crate.png" class="m3-crate-mini" alt="Bedna"/> <strong>${remCrates === 0 ? '✅' : remCrates}</strong></div>` : ''}
+            </div>
+            ${comboCount > 1 ? `<div class="m3-combo-banner">COMBO ×${comboCount}!</div>` : ''}
           </div>
-          <div class="m3-moves ${movesLeft <= 4 ? 'low' : ''}">Tahů: <strong>${movesLeft}</strong></div>
-        </div>
 
-        <div class="m3-board m3-wood-frame" id="m3-board">
-          ${grid
-            .map((row, r) =>
-              row
-                .map((cell, c) => {
-                  const isSel = selected?.r === r && selected?.c === c;
-                  if (!cell || cell.kind === -1) {
-                    return `<button class="m3-cell crate" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" /></button>`;
-                  }
-                  const tv = TILE_VISUALS[cell.kind];
-                  const badge = cell.special === 'rocket' ? '🚀' : cell.special === 'bomb' ? '💣' : '';
-                  return `
-                    <button
-                      class="m3-cell ${isSel ? 'sel' : ''} ${cell.special !== 'none' ? 'special' : ''}"
-                      data-r="${r}"
-                      data-c="${c}"
-                      style="background:${tv.bg}"
-                    >
-                      ${tv.svg}
-                      ${badge ? `<em class="m3-sp">${badge}</em>` : ''}
-                    </button>
-                  `;
-                })
-                .join('')
-            )
-            .join('')}
+          <div class="m3-board-wrap">
+            <div class="m3-wood-frame">
+              <div class="m3-board" id="m3-board">
+                ${grid
+                  .map((row, r) =>
+                    row
+                      .map((cell, c) => {
+                        if (!cell || cell.blocked) return `<div class="m3-void"></div>`;
+                        const isSel = selected && selected.r === r && selected.c === c;
+                        if (cell.kind === -1) {
+                          return `<button class="m3-cell crate ${isSel ? 'sel' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" /></button>`;
+                        }
+                        const vis = TILE_VISUALS[cell.kind];
+                        const isRainbow = cell.special === 'rainbow';
+                        const spBadge =
+                          cell.special === 'rocket_h'
+                            ? '↔️'
+                            : cell.special === 'rocket_v'
+                            ? '↕️'
+                            : cell.special === 'bomb'
+                            ? '💣'
+                            : cell.special === 'rainbow'
+                            ? '🪩'
+                            : '';
+                        return `
+                          <button class="m3-cell ${isSel ? 'sel' : ''} ${cell.special !== 'none' ? 'special' : ''} ${isRainbow ? 'rainbow' : ''}" style="background:${isRainbow ? 'linear-gradient(135deg,#f43f5e,#f59e0b,#22c55e,#38bdf8,#a855f7)' : vis.bg}" data-r="${r}" data-c="${c}">
+                            ${isRainbow ? '<span class="m3-rainbow-core">🪩</span>' : vis.svg}
+                            ${spBadge && !isRainbow ? `<em class="m3-sp">${spBadge}</em>` : ''}
+                          </button>
+                        `;
+                      })
+                      .join('')
+                  )
+                  .join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="m3-side-right">
+            <button class="m3-booster-btn ${activeTool === 'hammer' ? 'active' : ''}" id="bst-hammer" ${boosters.hammer <= 0 ? 'disabled' : ''}>
+              🔨<span>Kladivo</span><em>${boosters.hammer}</em>
+            </button>
+            <button class="m3-booster-btn ${activeTool === 'row' ? 'active' : ''}" id="bst-row" ${boosters.row <= 0 ? 'disabled' : ''}>
+              ↔️<span>Řádek</span><em>${boosters.row}</em>
+            </button>
+            <button class="m3-booster-btn ${activeTool === 'col' ? 'active' : ''}" id="bst-col" ${boosters.col <= 0 ? 'disabled' : ''}>
+              ↕️<span>Sloupec</span><em>${boosters.col}</em>
+            </button>
+            <button class="m3-booster-btn" id="bst-shuffle" ${boosters.shuffle <= 0 ? 'disabled' : ''}>
+              🔀<span>Míchat</span><em>${boosters.shuffle}</em>
+            </button>
+          </div>
         </div>
 
         ${
-          won
-            ? `
-              <div class="m3-result win">
-                <strong>🎉 Úroveň ${opts.level} splněna!</strong>
-                <button class="btn-primary btn-sm" id="m3-done">Pokračovat do města</button>
-              </div>
-            `
-            : lost
-            ? `
-              <div class="m3-result lose">
-                <strong>Došly tahy!</strong>
-                <div class="modal-actions-row" style="margin-top:8px">
-                  <button class="btn-primary btn-sm" id="m3-extra">+5 tahů (5 💵)</button>
+          phase === 'won'
+            ? `<div class="m3-result win">
+                <strong>🎉 Level ${currentLevel} dokončen!</strong>
+                <div class="modal-actions-row">
+                  <button class="btn-primary btn-sm" id="m3-next">Další level</button>
+                  <button class="btn-secondary btn-sm" id="m3-done">Zpět do města</button>
+                </div>
+              </div>`
+            : phase === 'lost'
+            ? `<div class="m3-result lose">
+                <strong>😔 Došly tahy!</strong>
+                <div class="modal-actions-row">
+                  ${opts.tcash >= 5 ? `<button class="btn-primary btn-sm" id="m3-buy-moves">+5 tahů (5 💵)</button>` : ''}
                   <button class="btn-secondary btn-sm" id="m3-retry">Zkusit znovu</button>
                 </div>
-              </div>
-            `
-            : `<p class="muted" style="margin:8px 0 0;text-align:center">Spoj 3+ stejné nebo 4 pro 🚀 / 5 pro 💣. Táhni nebo klikni.</p>`
+              </div>`
+            : ''
         }
       </div>
     `;
 
-    container.querySelector('#m3-close')?.addEventListener('click', () => opts.onClose());
-    container.querySelector('#m3-done')?.addEventListener('click', () => opts.onClose());
-    container.querySelector('#m3-retry')?.addEventListener('click', () => {
-      movesLeft = maxMoves;
-      collectedA = 0;
-      collectedB = 0;
-      cratesBroken = 0;
-      finished = false;
-      selected = null;
-      initBoard();
+    container.querySelector('#m3-close')?.addEventListener('click', opts.onClose);
+    container.querySelector('#m3-done')?.addEventListener('click', opts.onClose);
+
+    container.querySelector('#m3-next')?.addEventListener('click', () => {
+      currentLevel++;
+      phase = 'launch';
       render();
     });
-    container.querySelector('#m3-extra')?.addEventListener('click', () => {
+
+    container.querySelector('#m3-retry')?.addEventListener('click', () => {
+      phase = 'launch';
+      render();
+    });
+
+    container.querySelector('#m3-buy-moves')?.addEventListener('click', () => {
       if (opts.onSpendTcash(5)) {
         movesLeft += 5;
+        phase = 'playing';
         audio.playChime();
         render();
-      } else {
-        audio.playError();
       }
     });
 
-    const board = container.querySelector('#m3-board');
+    container.querySelector('#bst-hammer')?.addEventListener('click', () => {
+      audio.playPop();
+      activeTool = activeTool === 'hammer' ? null : 'hammer';
+      render();
+    });
+    container.querySelector('#bst-row')?.addEventListener('click', () => {
+      audio.playPop();
+      activeTool = activeTool === 'row' ? null : 'row';
+      render();
+    });
+    container.querySelector('#bst-col')?.addEventListener('click', () => {
+      audio.playPop();
+      activeTool = activeTool === 'col' ? null : 'col';
+      render();
+    });
+    container.querySelector('#bst-shuffle')?.addEventListener('click', shuffleBoard);
+
+    const board = container.querySelector<HTMLElement>('#m3-board');
     board?.addEventListener('pointerdown', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-r]');
+      if (busy || phase !== 'playing') return;
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.m3-cell');
       if (!btn) return;
       const r = Number(btn.dataset.r);
       const c = Number(btn.dataset.c);
-      dragStart = { r, c, x: (e as PointerEvent).clientX, y: (e as PointerEvent).clientY };
-    });
-
-    board?.addEventListener('pointermove', (e) => {
-      if (!dragStart || busy || finished) return;
-      const dx = (e as PointerEvent).clientX - dragStart.x;
-      const dy = (e as PointerEvent).clientY - dragStart.y;
-      if (Math.hypot(dx, dy) < 22) return;
-      const { r, c } = dragStart;
-      dragStart = null;
-      selected = null;
-      if (Math.abs(dx) > Math.abs(dy)) {
-        void trySwap(r, c, r, c + (dx > 0 ? 1 : -1));
-      } else {
-        void trySwap(r, c, r + (dy > 0 ? 1 : -1), c);
+      if (activeTool) {
+        void applyActiveTool(r, c);
+        return;
       }
+      dragStart = { r, c, x: e.clientX, y: e.clientY };
     });
 
     board?.addEventListener('pointerup', (e) => {
-      if (!dragStart) return;
-      const { r, c } = dragStart;
+      if (busy || phase !== 'playing' || activeTool || !dragStart) return;
+      const dx = e.clientX - dragStart.x;
+      const dy = e.clientY - dragStart.y;
+      if (Math.hypot(dx, dy) > 18) {
+        const sr = dragStart.r;
+        const sc = dragStart.c;
+        const tr = Math.abs(dx) > Math.abs(dy) ? sr : sr + (dy > 0 ? 1 : -1);
+        const tc = Math.abs(dx) > Math.abs(dy) ? sc + (dx > 0 ? 1 : -1) : sc;
+        dragStart = null;
+        if (tr >= 0 && tr < SIZE && tc >= 0 && tc < SIZE) {
+          void trySwap(sr, sc, tr, tc);
+        }
+        return;
+      }
+
+      const r = dragStart.r;
+      const c = dragStart.c;
       dragStart = null;
-      if (busy || finished) return;
+      const cur = grid[r]?.[c];
+      if (!cur || cur.blocked || cur.kind < 0) return;
+
       if (!selected) {
         selected = { r, c };
         render();
       } else if (selected.r === r && selected.c === c) {
         selected = null;
         render();
+      } else if (Math.abs(selected.r - r) + Math.abs(selected.c - c) === 1) {
+        void trySwap(selected.r, selected.c, r, c);
       } else {
-        const prev = selected;
-        selected = null;
-        void trySwap(prev.r, prev.c, r, c);
+        selected = { r, c };
+        render();
       }
-      void e;
     });
   }
 
-  initBoard();
   render();
 }
