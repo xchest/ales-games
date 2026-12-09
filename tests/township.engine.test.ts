@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { BUILDINGS } from '../src/games/township/data/catalog.ts';
+import { ERAS } from '../src/games/township/data/eras.ts';
+import { resolveBuildingSpriteKey } from '../src/games/township/data/spriteManifest.ts';
 import {
   advanceEra,
   buildMonumentStage,
@@ -17,13 +22,17 @@ import {
   fulfillOrder,
   getBarnUsed,
   getCurrentMayorQuest,
+  getProducibleItems,
   harvestField,
+  isTileOccupied,
   openHouseOfLuckChest,
   plantCrop,
   recordFarmlandHarvest,
   recordMatch3Win,
   recordRunnerWin,
+  rerollTrainCrates,
   sendTrain,
+  speedUpFactory,
   tickTownship,
   upgradeBarn,
   upgradeFactory,
@@ -210,4 +219,59 @@ test('8. Era monument, advanceEra, Farmland harvest, and House of Luck chest', (
   const luck = openHouseOfLuckChest(state, () => 0.1);
   assert.equal(luck.ok, true);
   assert.equal(state.clovers, 0);
+});
+
+test('9. Monument tile (15,10) is blocked by isTileOccupied and buyBuilding', () => {
+  const state = createInitialTownshipState(9_000_000);
+  state.coins = 500;
+  assert.equal(isTileOccupied(state, 15, 10), true);
+  const res = buyBuilding(state, 'campfire', 15, 10);
+  assert.equal(res.ok, false);
+});
+
+test('10. Producible pool excludes unbuilt factories and rerollTrainCrates generates valid crates', () => {
+  const state = createInitialTownshipState(10_000_000);
+  state.level = 8; // All items unlocked by level, but player lacks foundry/jewelry_store
+  const producible = new Set(getProducibleItems(state).map((it) => it.id));
+  assert.equal(producible.has('iron_ingot'), false);
+  assert.equal(producible.has('ring'), false);
+  assert.equal(producible.has('wheat'), true);
+
+  state.train.status = 'arrived';
+  const reroll = rerollTrainCrates(state, () => 0.5);
+  assert.equal(reroll.ok, true);
+  assert.ok(state.train.crates.length >= 3);
+  for (const crate of state.train.crates) {
+    assert.equal(producible.has(crate.itemId), true);
+  }
+});
+
+test('11. speedUpFactory preserves upgraded factory speedMult for remaining queue', () => {
+  const now = 11_000_000;
+  const state = createInitialTownshipState(now);
+  state.coins = 500;
+  state.tcash = 10;
+  state.inventory.wheat = 10;
+  const bakery = state.buildings.find((b) => b.defId === 'bakery')!;
+  assert.equal(upgradeFactory(state, bakery.uid).ok, true); // level 2 -> 0.9x duration
+
+  assert.equal(craftRecipe(state, bakery.uid, 'bread', now).ok, true);
+  assert.equal(craftRecipe(state, bakery.uid, 'bread', now).ok, true);
+  assert.equal(speedUpFactory(state, bakery.uid, now).ok, true);
+
+  assert.equal(bakery.factory!.queue.length, 1);
+  const remainingDur = bakery.factory!.queue[0].finishAt - bakery.factory!.queue[0].startedAt;
+  assert.equal(remainingDur, Math.round(25 * 1000 * 0.9));
+});
+
+test('12. Sprite manifest covers all BUILDINGS across all ERAS with existing PNG files', () => {
+  const spritesDir = path.resolve(process.cwd(), 'public/sprites');
+  for (const defId of Object.keys(BUILDINGS)) {
+    for (const era of ERAS) {
+      const key = resolveBuildingSpriteKey(defId, era);
+      assert.ok(key.length > 0, `Empty sprite key for ${defId} in era ${era.id}`);
+      const pngPath = path.join(spritesDir, `${key}.png`);
+      assert.equal(fs.existsSync(pngPath), true, `Missing sprite file ${pngPath} for ${defId}`);
+    }
+  }
 });

@@ -1,5 +1,6 @@
 import { BUILDINGS, CROPS, ITEMS } from '../data/catalog';
 import { getEra, type EraDef, type RoadStyle } from '../data/eras';
+import { resolveBuildingSpriteKey, SPRITE_FILES } from '../data/spriteManifest';
 import {
   isRailTile,
   isTileOccupied,
@@ -34,44 +35,6 @@ export interface RenderOptions {
   dragBrushCropId: string | null;
   dragHarvestActive: boolean;
 }
-
-const SPRITE_FILES = [
-  'barn',
-  'bakery',
-  'feed_mill',
-  'cowshed',
-  'cottage',
-  'house',
-  'station',
-  'helipad',
-  'tree',
-  'ship',
-  'field_empty',
-  'field_wheat',
-  'field_corn',
-  'train',
-  'africa_hut',
-  'africa_totem',
-  'africa_baobab',
-  'africa_barn',
-  'africa_bakery',
-  'africa_mill',
-  'africa_courier',
-  'africa_caravan_post',
-  'africa_caravan',
-  'africa_corral',
-  'africa_canoe',
-  'meso_ziggurat',
-  'meso_house',
-  'mil_barracks',
-  'mil_watchtower',
-  'mil_armory',
-  'mil_palisade',
-  'spec_town_hall',
-  'spec_mine',
-  'decor_campfire',
-  'decor_well',
-] as const;
 
 export class Town25DRenderer {
   private canvas: HTMLCanvasElement;
@@ -1239,32 +1202,7 @@ export class Town25DRenderer {
   }
 
   private getSpriteKeyForBuilding(defId: string, era: EraDef): string {
-    if (defId === 'barn') return era.spriteOverrides?.barn ?? 'barn';
-    if (defId === 'bakery' || defId === 'pizzeria' || defId === 'chocolatier') {
-      return era.spriteOverrides?.bakery ?? 'bakery';
-    }
-    if (defId === 'feed_mill' || defId === 'dairy' || defId === 'sugar_factory' || defId === 'textile' || defId === 'windmill') {
-      return era.spriteOverrides?.feed_mill ?? 'feed_mill';
-    }
-    if (defId === 'cowshed' || defId === 'chicken_coop' || defId === 'sheep_farm' || defId === 'apiary') {
-      return era.spriteOverrides?.cowshed ?? 'cowshed';
-    }
-    if (defId === 'cottage') return era.spriteOverrides?.cottage ?? 'cottage';
-    if (defId === 'house' || defId === 'townhouse' || defId === 'villa' || defId === 'apartment' || defId === 'mansion' || defId === 'cafe' || defId === 'grocery' || defId === 'school' || defId === 'post_office' || defId === 'cinema' || defId === 'fire_station' || defId === 'police_station' || defId === 'hospital' || defId === 'university') {
-      return era.spriteOverrides?.house ?? 'house';
-    }
-    if (defId === 'station') return era.spriteOverrides?.station ?? 'station';
-    if (defId === 'helipad') return era.spriteOverrides?.helipad ?? 'helipad';
-    if (defId === 'tree') return era.spriteOverrides?.tree ?? 'tree';
-    if (defId === 'barracks' || defId === 'war_camp') return 'mil_barracks';
-    if (defId === 'watchtower') return 'mil_watchtower';
-    if (defId === 'armory' || defId === 'siege_workshop') return 'mil_armory';
-    if (defId === 'palisade' || defId === 'defense_fort' || defId === 'stone_wall' || defId === 'fence') return 'mil_palisade';
-    if (defId === 'town_hall' || defId === 'academy' || defId === 'city_market' || defId === 'house_of_luck' || defId === 'zoo') return 'spec_town_hall';
-    if (defId === 'mine' || defId === 'foundry' || defId === 'laboratory') return 'spec_mine';
-    if (defId === 'campfire' || defId === 'lamp_post') return 'decor_campfire';
-    if (defId === 'well' || defId === 'park') return 'decor_well';
-    return 'cottage';
+    return resolveBuildingSpriteKey(defId, era);
   }
 
   private drawBuilding(

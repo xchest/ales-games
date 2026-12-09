@@ -28,6 +28,7 @@ import {
 } from '../data/catalog';
 import { WEEKLY_THEMES } from '../data/events';
 import { ERAS, getEra } from '../data/eras';
+import { resolveBuildingSpriteKey } from '../data/spriteManifest';
 import { openFarmlandModal } from '../minigames/FarmlandModal';
 import { openGateRunnerModal } from '../minigames/GateRunnerModal';
 import { openMatch3Modal } from '../minigames/Match3Modal';
@@ -68,6 +69,7 @@ import {
   recordRunnerWin,
   refreshMarketEarly,
   removeBuilding,
+  rerollTrainCrates,
   sellItem,
   sendShip,
   sendTrain,
@@ -184,12 +186,12 @@ export class TownshipApp {
   private async syncWithCloud(silent = false): Promise<void> {
     const cfg = getCloudConfig();
     if (!cfg) return;
-    const localEnv = loadLocalEnvelope<TownshipState>(TOWNSHIP_SAVE_KEY, TOWNSHIP_SAVE_VERSION);
     const pull = await pullGameSave<TownshipState>('township', TOWNSHIP_SAVE_VERSION, cfg);
     if (!pull.ok) {
       if (!silent) this.showToast(pull.error ?? 'Chyba stahování z cloudu.', true);
       return;
     }
+    const localEnv = loadLocalEnvelope<TownshipState>(TOWNSHIP_SAVE_KEY, TOWNSHIP_SAVE_VERSION);
     const resolution = resolveSyncConflict(localEnv, pull.envelope);
     if (resolution === 'use_remote' && pull.envelope) {
       this.state = pull.envelope.data;
@@ -568,8 +570,17 @@ export class TownshipApp {
       this.bannerEl.classList.remove('hidden');
       this.bannerEl.innerHTML = `
         <span>Přesouváš: <strong>${def?.icon ?? ''} ${def?.name ?? ''}</strong> — klikni na volné pole</span>
+        ${def?.removable ? '<button class="btn-mini danger" id="demolish-mode">🗑️ Zbourat</button>' : ''}
         <button class="btn-mini" id="cancel-mode">Zrušit</button>
       `;
+      this.bannerEl.querySelector('#demolish-mode')?.addEventListener('click', () => {
+        if (!this.moveUid) return;
+        const res = removeBuilding(this.state, this.moveUid);
+        this.handleActionResult(res, () => {
+          audio.playPop();
+          this.clearModes();
+        });
+      });
     } else if (this.brushMode?.type === 'plant') {
       const crop = CROPS.find((c) => c.id === (this.brushMode as { cropId: string }).cropId);
       this.bannerEl.classList.remove('hidden');
@@ -803,7 +814,7 @@ export class TownshipApp {
           const res = recordRunnerWin(this.state);
           if (res.ok && bonusCoins > 0) {
             this.state.coins += bonusCoins;
-            res.message = `${res.message} +${bonusCoins} 🪙 bonus z tratě`;
+            res.rewardSummary = `${res.rewardSummary ?? ''} +${bonusCoins} 🪙 bonus z tratě`.trim();
           }
           this.handleActionResult(res, () => audio.playLevelUp());
         },
@@ -1205,6 +1216,7 @@ export class TownshipApp {
                   .join('')}
               </div>
               <div class="modal-actions-row">
+                <button class="btn-secondary" id="btn-train-reroll">🔄 Nové bedny</button>
                 <button class="btn-primary" id="btn-train-send" ${allFilled ? '' : 'disabled'}>Odeslat vlak 🚂</button>
               </div>
             `
@@ -1215,6 +1227,10 @@ export class TownshipApp {
     this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
     this.modalEl.querySelector('#btn-train-speed')?.addEventListener('click', () => {
       this.handleActionResult(speedUpTrain(this.state), () => audio.playTrain());
+      this.renderModal();
+    });
+    this.modalEl.querySelector('#btn-train-reroll')?.addEventListener('click', () => {
+      this.handleActionResult(rerollTrainCrates(this.state), () => audio.playPop());
       this.renderModal();
     });
     this.modalEl.querySelector('#btn-train-send')?.addEventListener('click', () => {
@@ -1359,33 +1375,7 @@ export class TownshipApp {
 
   private getShopSpriteKey(defId: string): string | null {
     const era = getEra(this.state.eraIndex ?? 0);
-    if (defId === 'field') return 'field_empty';
-    if (defId === 'barn') return era.spriteOverrides?.barn ?? 'barn';
-    if (defId === 'bakery' || defId === 'pizzeria' || defId === 'chocolatier') {
-      return era.spriteOverrides?.bakery ?? 'bakery';
-    }
-    if (defId === 'feed_mill' || defId === 'dairy' || defId === 'sugar_factory' || defId === 'textile' || defId === 'windmill') {
-      return era.spriteOverrides?.feed_mill ?? 'feed_mill';
-    }
-    if (defId === 'cowshed' || defId === 'chicken_coop' || defId === 'sheep_farm' || defId === 'apiary') {
-      return era.spriteOverrides?.cowshed ?? 'cowshed';
-    }
-    if (defId === 'cottage') return era.spriteOverrides?.cottage ?? 'cottage';
-    if (defId === 'house' || defId === 'townhouse' || defId === 'villa' || defId === 'apartment' || defId === 'mansion' || defId === 'cafe' || defId === 'grocery' || defId === 'school' || defId === 'post_office' || defId === 'cinema' || defId === 'fire_station' || defId === 'police_station' || defId === 'hospital' || defId === 'university') {
-      return era.spriteOverrides?.house ?? 'house';
-    }
-    if (defId === 'station') return era.spriteOverrides?.station ?? 'station';
-    if (defId === 'helipad') return era.spriteOverrides?.helipad ?? 'helipad';
-    if (defId === 'tree') return era.spriteOverrides?.tree ?? 'tree';
-    if (defId === 'barracks' || defId === 'war_camp') return 'mil_barracks';
-    if (defId === 'watchtower') return 'mil_watchtower';
-    if (defId === 'armory' || defId === 'siege_workshop') return 'mil_armory';
-    if (defId === 'palisade' || defId === 'defense_fort' || defId === 'stone_wall' || defId === 'fence') return 'mil_palisade';
-    if (defId === 'town_hall' || defId === 'academy' || defId === 'city_market' || defId === 'house_of_luck' || defId === 'zoo') return 'spec_town_hall';
-    if (defId === 'mine' || defId === 'foundry' || defId === 'laboratory') return 'spec_mine';
-    if (defId === 'campfire' || defId === 'lamp_post') return 'decor_campfire';
-    if (defId === 'well' || defId === 'park') return 'decor_well';
-    return null;
+    return resolveBuildingSpriteKey(defId, era);
   }
 
   private renderPlayHubModal(): void {
@@ -1976,14 +1966,20 @@ export class TownshipApp {
       this.closeModal();
     });
     this.modalEl.querySelector('#btn-reset-save')?.addEventListener('click', () => {
+      const ok = window.confirm(
+        'Opravdu chceš resetovat celé město? Záloha předchozího stavu bude uložena lokálně pod klíčem ales_games_township_backup.'
+      );
+      if (!ok) return;
+      try {
+        localStorage.setItem('ales_games_township_backup', JSON.stringify(this.state));
+      } catch {
+        // Ignore storage quota errors
+      }
       this.state = createInitialTownshipState();
       this.saveState();
       this.renderHud();
-      this.showToast('Založeno nové město.');
+      this.showToast('Založeno nové město (záloha uložena).');
       this.closeModal();
     });
   }
 }
-
-// Keep reference to removeBuilding for future delete button if needed
-void removeBuilding;

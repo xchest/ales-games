@@ -5,6 +5,7 @@ import {
   ITEMS,
   RECIPES,
   xpForNextLevel,
+  type ItemDef,
 } from '../data/catalog.ts';
 import {
   getDayKey,
@@ -102,7 +103,37 @@ export function isTileUnlocked(state: TownshipState, x: number, y: number): bool
 
 export function isTileOccupied(state: TownshipState, x: number, y: number, ignoreUid?: string): boolean {
   if (isWaterTile(x, y) || isRailTile(x, y)) return true;
+  if (x === 15 && y === 10) return true; // Era Monument plaza
   return state.buildings.some((b) => b.x === x && b.y === y && b.uid !== ignoreUid);
+}
+
+export function getProducibleItems(state: TownshipState): ItemDef[] {
+  const ownedIds = new Set(state.buildings.map((b) => b.defId));
+  const pool = Object.values(ITEMS).filter((it) => {
+    if (it.unlockLevel > state.level) return false;
+    if (it.category === 'crop') return true;
+    if (it.category === 'animal') {
+      return Object.values(ANIMAL_FARMS).some((f) => f.outputItem === it.id && ownedIds.has(f.id));
+    }
+    if (it.category === 'product') {
+      const rec = RECIPES.find((r) => r.outputItem === it.id && ownedIds.has(r.factoryId));
+      if (!rec) return false;
+      return Object.keys(rec.ingredients).every((ingId) => {
+        const ing = ITEMS[ingId];
+        if (!ing) return false;
+        if (ing.category === 'crop' || ing.category === 'material') return true;
+        if (ing.category === 'animal') {
+          return Object.values(ANIMAL_FARMS).some((f) => f.outputItem === ingId && ownedIds.has(f.id));
+        }
+        if (ing.category === 'product') {
+          return RECIPES.some((r2) => r2.outputItem === ingId && ownedIds.has(r2.factoryId));
+        }
+        return true;
+      });
+    }
+    return false;
+  });
+  return pool.length > 0 ? pool : [ITEMS.wheat];
 }
 
 function addInventory(state: TownshipState, itemId: string, amount: number): boolean {
@@ -144,12 +175,14 @@ function grantXp(state: TownshipState, amount: number): number | undefined {
   return newLevel;
 }
 
-function generateOrder(level: number, index: number, rng = Math.random): HelicopterOrder {
-  const unlockedItems = Object.values(ITEMS).filter(
-    (it) =>
-      it.unlockLevel <= level &&
-      (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
-  );
+function generateOrder(level: number, index: number, rng = Math.random, state?: TownshipState): HelicopterOrder {
+  const unlockedItems = state
+    ? getProducibleItems(state)
+    : Object.values(ITEMS).filter(
+        (it) =>
+          it.unlockLevel <= level &&
+          (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
+      );
   const itemCount = level >= 3 ? 3 : 2;
   const items: Record<string, number> = {};
   let baseValue = 0;
@@ -173,12 +206,14 @@ function generateOrder(level: number, index: number, rng = Math.random): Helicop
   };
 }
 
-function generateTrainCrates(level: number, rng = Math.random): TrainCrate[] {
-  const pool = Object.values(ITEMS).filter(
-    (it) =>
-      it.unlockLevel <= level &&
-      (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
-  );
+function generateTrainCrates(level: number, rng = Math.random, state?: TownshipState): TrainCrate[] {
+  const pool = state
+    ? getProducibleItems(state)
+    : Object.values(ITEMS).filter(
+        (it) =>
+          it.unlockLevel <= level &&
+          (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
+      );
   const crateCount = level >= 3 ? 4 : 3;
   const crates: TrainCrate[] = [];
   for (let i = 0; i < crateCount; i++) {
@@ -268,12 +303,14 @@ function createDefaultExpansions(): ExpansionZone[] {
   ];
 }
 
-function generateShipCrates(level: number, rng = Math.random): TrainCrate[] {
-  const pool = Object.values(ITEMS).filter(
-    (it) =>
-      it.unlockLevel <= level &&
-      (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
-  );
+function generateShipCrates(level: number, rng = Math.random, state?: TownshipState): TrainCrate[] {
+  const pool = state
+    ? getProducibleItems(state)
+    : Object.values(ITEMS).filter(
+        (it) =>
+          it.unlockLevel <= level &&
+          (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
+      );
   const crates: TrainCrate[] = [];
   for (let i = 0; i < 3; i++) {
     const pick = pool[Math.floor(rng() * pool.length)] ?? ITEMS.wheat;
@@ -592,7 +629,7 @@ export function tickTownship(state: TownshipState, now = Date.now(), rng = Math.
   for (let i = 0; i < state.orders.length; i++) {
     const ord = state.orders[i];
     if (ord.cooldownUntil !== null && ord.cooldownUntil <= now) {
-      state.orders[i] = generateOrder(state.level, i, rng);
+      state.orders[i] = generateOrder(state.level, i, rng, state);
     }
   }
 
@@ -604,14 +641,14 @@ export function tickTownship(state: TownshipState, now = Date.now(), rng = Math.
   if (state.train.status === 'traveling' && state.train.returnAt !== null && state.train.returnAt <= now) {
     state.train.status = 'arrived';
     state.train.returnAt = null;
-    state.train.crates = generateTrainCrates(state.level, rng);
+    state.train.crates = generateTrainCrates(state.level, rng, state);
   }
 
   // Update cargo ship arrival
   if (state.ship.status === 'sailing' && state.ship.returnAt !== null && state.ship.returnAt <= now) {
     state.ship.status = 'docked';
     state.ship.returnAt = null;
-    state.ship.crates = generateShipCrates(state.level, rng);
+    state.ship.crates = generateShipCrates(state.level, rng, state);
   }
 
   // Refresh city market every 3 minutes
@@ -732,11 +769,13 @@ export function speedUpFactory(state: TownshipState, factoryUid: string, now = D
       b.factory.finished.push(recipe.outputItem);
     }
   }
-  // Shift remaining queue forward
+  // Shift remaining queue forward preserving upgraded factory speed multiplier
+  const fLvl = state.factoryLevels?.[b.uid] ?? 1;
+  const speedMult = Math.max(0.55, 1 - (fLvl - 1) * 0.1);
   let cursor = now;
   for (const job of b.factory.queue) {
     const r = RECIPES.find((rec) => rec.id === job.recipeId);
-    const dur = (r?.craftTimeSec ?? 20) * 1000;
+    const dur = Math.round((r?.craftTimeSec ?? 20) * 1000 * speedMult);
     job.startedAt = cursor;
     job.finishAt = cursor + dur;
     cursor = job.finishAt;
@@ -804,7 +843,7 @@ export function fulfillOrder(state: TownshipState, orderId: string, now = Date.n
   incrementDailyTask(state, 'order', 1);
   addEventStars(state, 10);
   state.heliFlightUntil = now + 4500;
-  state.orders[idx] = generateOrder(state.level, idx, rng);
+  state.orders[idx] = generateOrder(state.level, idx, rng, state);
 
   return {
     ok: true,
@@ -870,9 +909,17 @@ export function speedUpTrain(state: TownshipState, now = Date.now(), rng = Math.
   state.tcash -= 2;
   state.train.status = 'arrived';
   state.train.returnAt = null;
-  state.train.crates = generateTrainCrates(state.level, rng);
+  state.train.crates = generateTrainCrates(state.level, rng, state);
   void now;
   return { ok: true };
+}
+
+export function rerollTrainCrates(state: TownshipState, rng = Math.random): ActionResult {
+  if (state.train.status !== 'arrived') {
+    return { ok: false, message: 'Vlak je na cestě.' };
+  }
+  state.train.crates = generateTrainCrates(state.level, rng, state);
+  return { ok: true, rewardSummary: '🔄 Nové bedny naloženy!' };
 }
 
 export function upgradeBarn(state: TownshipState): ActionResult {
@@ -1312,6 +1359,6 @@ export function speedUpShip(state: TownshipState, now = Date.now(), rng = Math.r
   state.tcash -= 2;
   state.ship.status = 'docked';
   state.ship.returnAt = null;
-  state.ship.crates = generateShipCrates(state.level, rng);
+  state.ship.crates = generateShipCrates(state.level, rng, state);
   return { ok: true, rewardSummary: '🚢 Loď připlula!' };
 }

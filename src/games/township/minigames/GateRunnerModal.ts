@@ -112,8 +112,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const LANE_LEFT = 48;
   const LANE_RIGHT = W - 48;
 
+  const milBonus = Math.min(18, Math.max(0, opts.militaryBonus ?? 0));
   let mode: 'attack' | 'defense' = 'attack';
-  let squad = 4 + Math.floor(opts.stage / 2) + (opts.militaryBonus ?? 0);
+  let squad = 4 + Math.floor(opts.stage / 2) + milBonus;
   let playerX = W / 2;
   let targetX = W / 2;
   let fireTimer = 0;
@@ -395,15 +396,17 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const btnAtk = container.querySelector<HTMLButtonElement>('#mode-atk');
   const btnDef = container.querySelector<HTMLButtonElement>('#mode-def');
   btnAtk?.addEventListener('click', () => {
+    if (distance > 15) return;
     mode = 'attack';
     btnAtk.classList.add('active');
     btnDef?.classList.remove('active');
   });
   btnDef?.addEventListener('click', () => {
+    if (distance > 15) return;
     mode = 'defense';
     btnDef.classList.add('active');
     btnAtk?.classList.remove('active');
-    squad = Math.max(squad, 5 + Math.floor(opts.stage / 2));
+    squad = Math.max(squad, 5 + Math.floor(opts.stage / 2) + milBonus);
     shield = Math.max(shield, 1);
     updateStatusBar();
   });
@@ -529,7 +532,12 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
     footer.querySelector('#run-done')?.addEventListener('click', closeModal);
     footer.querySelector('#run-retry')?.addEventListener('click', () => {
-      squad = 4 + Math.floor(opts.stage / 2);
+      squad = 4 + Math.floor(opts.stage / 2) + milBonus;
+      weapon = 'basic';
+      weaponTimer = 0;
+      shield = mode === 'defense' ? 1 : 0;
+      freezeTimer = 0;
+      bonusCoins = 0;
       playerX = W / 2;
       targetX = W / 2;
       distance = 0;
