@@ -5,6 +5,7 @@
 - Zámek integrity je uložen v `docs/00_MASTER_GAME_DEV_CHECKPOINT.sha256`.
 - **ZÁKAZ ÚPRAV:** Soubor `docs/00_MASTER_GAME_DEV_CHECKPOINT.md` ani `.sha256` **nikdy neupravuj**, pokud k tomu Aleš nedá výslovný pokyn pro novou revizi (v2).
 - Před každou novou funkcí nebo refaktorem ověř soulad se všemi 7 kapitolami Checkpointu (Design & Core Loop, Čistá architektura, Čitelnost & Juice, Optimalizace 60 FPS, 5 Release Gates).
+- Závazný UI/UX standard nulového překryvu a design tokenů: **`docs/08_UI_DESIGN_STANDARD.md`**.
 
 ## Povinné Release Gates před každým nasazením
 1. `npx tsc --noEmit` → exit `0`

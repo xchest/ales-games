@@ -1281,10 +1281,10 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
               ${chainTarget > 0 ? `<div class="m3-goal-row"><span>⛓️</span> <strong>${remChains === 0 ? '✅' : remChains}</strong></div>` : ''}
               ${carpetTarget > 0 ? `<div class="m3-goal-row"><span>🌿</span> <strong>${remCarpet === 0 ? '✅' : remCarpet}</strong></div>` : ''}
             </div>
-            ${comboCount > 1 ? `<div class="m3-combo-banner">COMBO ×${comboCount}!</div>` : ''}
           </div>
 
           <div class="m3-board-wrap">
+            ${comboCount > 1 ? `<div class="m3-combo-banner">COMBO ×${comboCount}!</div>` : ''}
             ${reshuffleBanner ? `<div class="m3-reshuffle-banner">${reshuffleBanner}</div>` : ''}
             ${infoBanner ? `<div class="m3-info-banner">${infoBanner}</div>` : ''}
             ${activeSpecialTip ? `<div class="m3-tip-bar">${activeSpecialTip}</div>` : ''}
@@ -1350,19 +1350,26 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
         ${
           phase === 'won'
-            ? `<div class="m3-result win">
-                <strong>🎉 Level ${currentLevel} dokončen! (+${lastEarnedPoints} 🏅)</strong>
-                <div class="modal-actions-row">
-                  <button class="btn-primary btn-sm" id="m3-next">Další level</button>
-                  <button class="btn-secondary btn-sm" id="m3-done">Zpět do města</button>
+            ? `<div class="m3-result-overlay">
+                <div class="m3-result win">
+                  <div class="m3-result-crown">🏆</div>
+                  <h4>Level ${currentLevel} dokončen!</h4>
+                  <div class="m3-result-pts">🏅 +${lastEarnedPoints} bodů výzev</div>
+                  <div class="modal-actions-row">
+                    <button class="btn-primary m3-result-cta" id="m3-next">Další level ▶</button>
+                    <button class="btn-secondary btn-sm" id="m3-done">Zpět do města</button>
+                  </div>
                 </div>
               </div>`
             : phase === 'lost'
-            ? `<div class="m3-result lose">
-                <strong>😔 Došly tahy!</strong>
-                <div class="modal-actions-row">
-                  ${opts.tcash >= 5 ? `<button class="btn-primary btn-sm" id="m3-buy-moves">+5 tahů (5 💵)</button>` : ''}
-                  <button class="btn-secondary btn-sm" id="m3-retry">Zkusit znovu</button>
+            ? `<div class="m3-result-overlay">
+                <div class="m3-result lose">
+                  <div class="m3-result-crown">⏳</div>
+                  <h4>Došly tahy!</h4>
+                  <div class="modal-actions-row">
+                    ${opts.tcash >= 5 ? `<button class="btn-primary m3-result-cta" id="m3-buy-moves">+5 tahů (5 💵)</button>` : ''}
+                    <button class="btn-secondary btn-sm" id="m3-retry">Zkusit znovu</button>
+                  </div>
                 </div>
               </div>`
             : ''
