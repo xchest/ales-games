@@ -345,7 +345,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
   container.classList.remove('hidden');
   container.innerHTML = `
-    <div class="ts-modal runner-modal">
+    <div class="ts-modal runner-modal ts-modal-fullscreen">
       <div class="modal-head">
         <h3>⚔️ ${opts.unitName} — Vlna ${opts.stage}</h3>
         <button class="modal-close" id="run-close">✕</button>

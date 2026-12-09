@@ -77,7 +77,7 @@ export function openFarmlandModal(container: HTMLElement, opts: FarmlandOptions)
 
   container.classList.remove('hidden');
   container.innerHTML = `
-    <div class="ts-modal runner-modal">
+    <div class="ts-modal runner-modal ts-modal-fullscreen">
       <div class="modal-head">
         <h3>🌾 Farmland Sběr — ${opts.eraName}</h3>
         <button class="modal-close" id="fl-close">✕</button>

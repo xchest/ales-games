@@ -41,6 +41,9 @@ interface Cell {
   kind: number; // -1 = crate, -2 = blocked void
   special: SpecialKind;
   blocked?: boolean;
+  crateHp?: number;
+  ice?: number;
+  chained?: boolean;
 }
 
 export interface Match3Options {
@@ -54,22 +57,28 @@ export interface Match3Options {
 }
 
 export function openMatch3Modal(container: HTMLElement, opts: Match3Options): void {
-  const SIZE = 8;
+  let currentLevel = opts.level;
+  let SIZE = currentLevel <= 2 ? 6 : currentLevel <= 5 ? 7 : 8;
   const numColors = opts.level >= 4 ? 6 : 5;
-  const maxMoves = Math.max(16, 24 - Math.floor(opts.level / 3));
+  const maxMoves = Math.max(18, 26 - Math.floor(opts.level / 3));
   const goalTypeA = opts.level % numColors;
   const goalTypeB = (opts.level + 2) % numColors;
-  const goalNeedA = 14 + opts.level * 4;
-  const goalNeedB = 12 + opts.level * 3;
+  const goalNeedA = 12 + opts.level * 4;
+  const goalNeedB = 10 + opts.level * 3;
   const crateTarget = opts.level >= 2 ? Math.min(8, 2 + opts.level) : 0;
 
-  let currentLevel = opts.level;
   let phase: 'launch' | 'playing' | 'won' | 'lost' = 'launch';
   let startBooster: StartBooster = 'rocket_h';
   let movesLeft = maxMoves;
   let collectedA = 0;
   let collectedB = 0;
   let cratesBroken = 0;
+  let iceTarget = 0;
+  let iceBroken = 0;
+  let chainTarget = 0;
+  let chainsBroken = 0;
+  let carpetTarget = 0;
+  let carpetCovered = 0;
   let comboCount = 0;
   let selected: { r: number; c: number } | null = null;
   let busy = false;
@@ -83,9 +92,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   let vfxHtml = '';
   let boardShake = false;
 
-  const grid: (Cell | null)[][] = Array.from({ length: SIZE }, () =>
-    Array.from({ length: SIZE }, () => null)
-  );
+  const grid: (Cell | null)[][] = [];
+  let carpetGrid: boolean[][] = [];
 
   function isBlockedCell(r: number, c: number): boolean {
     const pattern = currentLevel % 4;
@@ -106,15 +114,26 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   }
 
   function initBoard(): void {
+    SIZE = currentLevel <= 2 ? 6 : currentLevel <= 5 ? 7 : 8;
     movesLeft = maxMoves;
     collectedA = 0;
     collectedB = 0;
     cratesBroken = 0;
+    iceBroken = 0;
+    chainsBroken = 0;
+    carpetCovered = 0;
     comboCount = 0;
     selected = null;
     busy = false;
     activeTool = null;
     boosters = { hammer: 2, row: 1, col: 1, shuffle: 1 };
+
+    grid.length = 0;
+    carpetGrid = [];
+    for (let r = 0; r < SIZE; r++) {
+      grid.push(Array.from({ length: SIZE }, () => null));
+      carpetGrid.push(Array.from({ length: SIZE }, () => false));
+    }
 
     for (let r = 0; r < SIZE; r++) {
       for (let c = 0; c < SIZE; c++) {
@@ -161,9 +180,60 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       const cc = 1 + Math.floor(Math.random() * (SIZE - 2));
       const cur = grid[rr][cc];
       if (cur && !cur.blocked && cur.kind !== -1) {
-        grid[rr][cc] = { kind: -1, special: 'none' };
+        grid[rr][cc] = { kind: -1, special: 'none', crateHp: currentLevel >= 5 ? 2 : 1 };
         placed++;
       }
+    }
+
+    // Progressive mechanics: Ice (lvl 3+), Chains (lvl 4+), Golden Meadow Carpet (lvl 5+)
+    iceTarget = 0;
+    if (currentLevel >= 3) {
+      const wantIce = Math.min(6, 2 + currentLevel);
+      const iceLayers = currentLevel >= 6 ? 2 : 1;
+      let g = 0;
+      while (iceTarget < wantIce && g < 120) {
+        g++;
+        const rr = Math.floor(Math.random() * SIZE);
+        const cc = Math.floor(Math.random() * SIZE);
+        const cur = grid[rr][cc];
+        if (cur && !cur.blocked && cur.kind >= 0 && !cur.ice) {
+          cur.ice = iceLayers;
+          iceTarget++;
+        }
+      }
+    }
+
+    chainTarget = 0;
+    if (currentLevel >= 4) {
+      const wantChains = Math.min(5, 1 + Math.floor(currentLevel / 2));
+      let g = 0;
+      while (chainTarget < wantChains && g < 120) {
+        g++;
+        const rr = 1 + Math.floor(Math.random() * (SIZE - 2));
+        const cc = 1 + Math.floor(Math.random() * (SIZE - 2));
+        const cur = grid[rr][cc];
+        if (cur && !cur.blocked && cur.kind >= 0 && !cur.ice && !cur.chained) {
+          cur.chained = true;
+          chainTarget++;
+        }
+      }
+    }
+
+    carpetTarget = 0;
+    if (currentLevel >= 5) {
+      let activeCells = 0;
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          if (!grid[r][c]?.blocked) activeCells++;
+        }
+      }
+      for (let c = 0; c < SIZE && carpetCovered < 2; c++) {
+        if (!grid[SIZE - 1][c]?.blocked) {
+          carpetGrid[SIZE - 1][c] = true;
+          carpetCovered++;
+        }
+      }
+      carpetTarget = Math.max(8, Math.floor(activeCells * 0.45));
     }
 
     // Place chosen start booster on a random active gem
@@ -272,9 +342,24 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     const cell = grid[r]?.[c];
     if (!cell || cell.blocked) return;
     if (cell.kind === -1) {
+      const hp = (cell.crateHp ?? 1) - 1;
+      if (hp > 0) {
+        cell.crateHp = hp;
+        return;
+      }
       cratesBroken++;
       grid[r][c] = null;
       return;
+    }
+
+    if (cell.chained) {
+      cell.chained = false;
+      chainsBroken++;
+    }
+    if (cell.ice && cell.ice > 0) {
+      cell.ice -= 1;
+      if (cell.ice === 0) iceBroken++;
+      if (cell.special === 'none') return;
     }
     if (cell.kind === goalTypeA) collectedA++;
     if (cell.kind === goalTypeB) collectedB++;
@@ -328,7 +413,13 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
   function checkEndState(): void {
     if (phase !== 'playing') return;
-    const wonGoals = collectedA >= goalNeedA && collectedB >= goalNeedB && cratesBroken >= crateTarget;
+    const wonGoals =
+      collectedA >= goalNeedA &&
+      collectedB >= goalNeedB &&
+      cratesBroken >= crateTarget &&
+      iceBroken >= iceTarget &&
+      chainsBroken >= chainTarget &&
+      carpetCovered >= carpetTarget;
     if (wonGoals) {
       phase = 'won';
       audio.playLevelUp();
@@ -407,14 +498,15 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       parts.push(`<svg class="m3-vfx-svg" viewBox="0 0 800 800">${lines}</svg>`);
     }
 
+    const cellPct = 100 / SIZE;
     for (const r of rocketsH) {
-      parts.push(`<div class="m3-beam-h" style="top:${r * 12.5 + 6.25}%"></div>`);
+      parts.push(`<div class="m3-beam-h" style="top:${r * cellPct + cellPct / 2}%"></div>`);
     }
     for (const c of rocketsV) {
-      parts.push(`<div class="m3-beam-v" style="left:${c * 12.5 + 6.25}%"></div>`);
+      parts.push(`<div class="m3-beam-v" style="left:${c * cellPct + cellPct / 2}%"></div>`);
     }
     for (const b of bombs) {
-      parts.push(`<div class="m3-shockwave" style="left:${b.c * 12.5 + 6.25}%;top:${b.r * 12.5 + 6.25}%"></div>`);
+      parts.push(`<div class="m3-shockwave" style="left:${b.c * cellPct + cellPct / 2}%;top:${b.r * cellPct + cellPct / 2}%"></div>`);
     }
 
     // Center floating label
@@ -436,7 +528,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         ? '🚀 ZÁSAH!'
         : `+${clearedSet.size}`;
       parts.push(
-        `<div class="m3-float-pop" style="left:${avgC * 12.5 + 6.25}%;top:${avgR * 12.5 + 6.25}%">${label}</div>`
+        `<div class="m3-float-pop" style="left:${avgC * cellPct + cellPct / 2}%;top:${avgR * cellPct + cellPct / 2}%">${label}</div>`
       );
     }
 
@@ -471,6 +563,12 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
       const extra = new Set<string>();
       const clearedSet = new Set<string>();
+      const spreadCarpet =
+        carpetTarget > 0 &&
+        Array.from(toClear).some((k) => {
+          const [rr, cc] = k.split(',').map(Number);
+          return carpetGrid[rr]?.[cc] === true;
+        });
 
       for (const key of toClear) {
         const [r, c] = key.split(',').map(Number);
@@ -490,14 +588,31 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         }
       }
 
+      if (spreadCarpet) {
+        for (const key of clearedSet) {
+          const [r, c] = key.split(',').map(Number);
+          if (grid[r]?.[c]?.blocked) continue;
+          if (!carpetGrid[r][c]) {
+            carpetGrid[r][c] = true;
+            carpetCovered++;
+          }
+        }
+      }
+
       for (const key of clearedSet) {
         const [r, c] = key.split(',').map(Number);
         for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const nr = r + dr;
           const nc = c + dc;
-          if (grid[nr]?.[nc]?.kind === -1) {
-            cratesBroken++;
-            grid[nr][nc] = null;
+          const adj = grid[nr]?.[nc];
+          if (adj?.kind === -1) {
+            const hp = (adj.crateHp ?? 1) - 1;
+            if (hp > 0) {
+              adj.crateHp = hp;
+            } else {
+              cratesBroken++;
+              grid[nr][nc] = null;
+            }
           }
         }
       }
@@ -533,7 +648,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
     const a = grid[r1][c1];
     const b = grid[r2][c2];
-    if (!a || !b || a.blocked || b.blocked || a.kind < 0 || b.kind < 0) return;
+    if (!a || !b || a.blocked || b.blocked || a.kind < 0 || b.kind < 0 || a.chained || b.chained) return;
 
     grid[r1][c1] = b;
     grid[r2][c2] = a;
@@ -664,11 +779,14 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     const remA = Math.max(0, goalNeedA - collectedA);
     const remB = Math.max(0, goalNeedB - collectedB);
     const remCrates = Math.max(0, crateTarget - cratesBroken);
+    const remIce = Math.max(0, iceTarget - iceBroken);
+    const remChains = Math.max(0, chainTarget - chainsBroken);
+    const remCarpet = Math.max(0, carpetTarget - carpetCovered);
 
     if (phase === 'launch') {
       container.classList.remove('hidden');
       container.innerHTML = `
-        <div class="ts-modal m3-modal">
+        <div class="ts-modal m3-modal ts-modal-fullscreen">
           <div class="modal-head">
             <h3>🧩 Kostičky — Level ${currentLevel}</h3>
             <button class="modal-close" id="m3-close">✕</button>
@@ -709,7 +827,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
     container.classList.remove('hidden');
     container.innerHTML = `
-      <div class="ts-modal m3-modal">
+      <div class="ts-modal m3-modal ts-modal-fullscreen">
         <div class="modal-head">
           <h3>🧩 Kostičky — Level ${currentLevel}</h3>
           <button class="modal-close" id="m3-close">✕</button>
@@ -724,6 +842,9 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
               <div class="m3-goal-row">${visA.svg} <strong>${remA === 0 ? '✅' : remA}</strong></div>
               <div class="m3-goal-row">${visB.svg} <strong>${remB === 0 ? '✅' : remB}</strong></div>
               ${crateTarget > 0 ? `<div class="m3-goal-row"><img src="./sprites/m3_crate.png" class="m3-crate-mini" alt="Bedna"/> <strong>${remCrates === 0 ? '✅' : remCrates}</strong></div>` : ''}
+              ${iceTarget > 0 ? `<div class="m3-goal-row"><span>🧊</span> <strong>${remIce === 0 ? '✅' : remIce}</strong></div>` : ''}
+              ${chainTarget > 0 ? `<div class="m3-goal-row"><span>⛓️</span> <strong>${remChains === 0 ? '✅' : remChains}</strong></div>` : ''}
+              ${carpetTarget > 0 ? `<div class="m3-goal-row"><span>🌿</span> <strong>${remCarpet === 0 ? '✅' : remCarpet}</strong></div>` : ''}
             </div>
             ${comboCount > 1 ? `<div class="m3-combo-banner">COMBO ×${comboCount}!</div>` : ''}
           </div>
@@ -731,7 +852,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
           <div class="m3-board-wrap">
             <div class="m3-wood-frame">
               <div class="m3-vfx-layer">${vfxHtml}</div>
-              <div class="m3-board ${boardShake ? 'm3-shake' : ''}" id="m3-board">
+              <div class="m3-board ${boardShake ? 'm3-shake' : ''}" id="m3-board" style="--m3-cols:${SIZE}">
                 ${grid
                   .map((row, r) =>
                     row
@@ -741,11 +862,15 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                         const isSel = selected && selected.r === r && selected.c === c;
                         const isClr = clearingKeys.has(key);
                         const isDrop = dropKeys.has(key);
+                        const hasCarpet = carpetGrid[r]?.[c] ? 'm3-carpet' : '';
                         if (cell.kind === -1) {
-                          return `<button class="m3-cell crate ${isSel ? 'sel' : ''} ${isClr ? 'm3-clearing' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" draggable="false" /></button>`;
+                          const hpClass = (cell.crateHp ?? 1) > 1 ? 'crate-2' : '';
+                          return `<button class="m3-cell crate ${hpClass} ${hasCarpet} ${isSel ? 'sel' : ''} ${isClr ? 'm3-clearing' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" draggable="false" />${(cell.crateHp ?? 1) > 1 ? '<em class="m3-sp">2</em>' : ''}</button>`;
                         }
                         const vis = TILE_VISUALS[cell.kind];
                         const isRainbow = cell.special === 'rainbow';
+                        const iceClass = cell.ice ? `m3-ice-${cell.ice}` : '';
+                        const chainClass = cell.chained ? 'm3-chained' : '';
                         const spBadge =
                           cell.special === 'rocket_h'
                             ? '↔️'
@@ -755,9 +880,10 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                             ? '💣'
                             : '';
                         return `
-                          <button class="m3-cell ${isSel ? 'sel' : ''} ${cell.special !== 'none' ? 'special' : ''} ${isRainbow ? 'rainbow' : ''} ${isClr ? 'm3-clearing' : ''} ${isDrop ? 'm3-drop' : ''}" style="background:${isRainbow ? 'linear-gradient(135deg,#f43f5e,#f59e0b,#22c55e,#38bdf8,#a855f7)' : vis.bg}" data-r="${r}" data-c="${c}">
+                          <button class="m3-cell ${hasCarpet} ${iceClass} ${chainClass} ${isSel ? 'sel' : ''} ${cell.special !== 'none' ? 'special' : ''} ${isRainbow ? 'rainbow' : ''} ${isClr ? 'm3-clearing' : ''} ${isDrop ? 'm3-drop' : ''}" style="background:${isRainbow ? 'linear-gradient(135deg,#f43f5e,#f59e0b,#22c55e,#38bdf8,#a855f7)' : vis.bg}" data-r="${r}" data-c="${c}">
                             ${isRainbow ? '<span class="m3-rainbow-core">🪩</span>' : vis.svg}
                             ${spBadge && !isRainbow ? `<em class="m3-sp">${spBadge}</em>` : ''}
+                            ${cell.chained ? '<em class="m3-chain-badge">⛓️</em>' : ''}
                           </button>
                         `;
                       })
@@ -874,7 +1000,10 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         return;
       }
       const cur = grid[r]?.[c];
-      if (!cur || cur.blocked || cur.kind < 0) return;
+      if (!cur || cur.blocked || cur.kind < 0 || cur.chained) {
+        if (cur?.chained) audio.playError();
+        return;
+      }
       e.preventDefault();
       try {
         board.setPointerCapture(e.pointerId);
@@ -971,7 +1100,10 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       const r = start.r;
       const c = start.c;
       const cur = grid[r]?.[c];
-      if (!cur || cur.blocked || cur.kind < 0) return;
+      if (!cur || cur.blocked || cur.kind < 0 || cur.chained) {
+        if (cur?.chained) audio.playError();
+        return;
+      }
 
       if (!selected) {
         selected = { r, c };
