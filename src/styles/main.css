@@ -296,19 +296,19 @@ body,
 }
 
 .hud-chip {
-  background: rgba(15, 23, 42, 0.86);
+  background: linear-gradient(180deg, rgba(42, 52, 74, 0.94) 0%, rgba(15, 23, 42, 0.95) 100%);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  color: #f8fafc;
-  border: 1.5px solid rgba(212, 175, 55, 0.36);
-  border-radius: 12px;
-  padding: 8px 14px;
+  color: #fef9c3;
+  border: 1.5px solid rgba(234, 179, 8, 0.5);
+  border-radius: 13px;
+  padding: 7px 14px;
   font-size: 15px;
   font-weight: 800;
   display: flex;
   align-items: center;
-  gap: 8px;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.38);
+  gap: 7px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 245, 210, 0.28), inset 0 -3px 0 rgba(0, 0, 0, 0.38);
 }
 
 .hud-btn,
@@ -408,19 +408,20 @@ body,
 
 .dock-btn {
   position: relative;
-  border: 1.5px solid rgba(148, 163, 184, 0.26);
-  background: rgba(30, 41, 59, 0.9);
-  color: #f1f5f9;
-  border-radius: 13px;
-  padding: 9px 12px;
+  border: 1.5px solid rgba(212, 175, 55, 0.42);
+  background: linear-gradient(180deg, rgba(51, 65, 85, 0.95) 0%, rgba(24, 33, 52, 0.96) 100%);
+  color: #fef9c3;
+  border-radius: 14px;
+  padding: 8px 11px;
   font-size: 22px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   cursor: pointer;
-  min-width: 66px;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+  min-width: 68px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 245, 210, 0.25), inset 0 -3px 0 rgba(0, 0, 0, 0.38);
+  transition: border-color 0.15s ease, transform 0.1s ease, filter 0.15s ease;
 }
 
 .dock-btn:hover {
@@ -488,15 +489,15 @@ body,
 }
 
 .ts-modal {
-  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
-  border: 1px solid rgba(212, 175, 55, 0.38);
-  border-radius: 16px;
+  background: linear-gradient(180deg, #273449 0%, #0f172a 100%);
+  border: 2px solid rgba(234, 179, 8, 0.55);
+  border-radius: 18px;
   padding: 18px;
   width: 100%;
   max-width: 460px;
-  max-height: 86vh;
+  max-height: 88vh;
   overflow-y: auto;
-  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 245, 210, 0.22), inset 0 -3px 0 rgba(0, 0, 0, 0.4);
   color: var(--ui-text);
 }
 
@@ -510,10 +511,11 @@ body,
   align-items: center;
   margin: -18px -18px 14px;
   padding: 12px 18px;
-  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
-  color: #f8fafc;
-  border-radius: 15px 15px 0 0;
-  border-bottom: 1px solid rgba(234, 179, 8, 0.35);
+  background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+  color: #fef3c7;
+  border-radius: 16px 16px 0 0;
+  border-bottom: 2px solid rgba(234, 179, 8, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 210, 0.25);
 }
 
 .modal-head h3 {
@@ -1125,8 +1127,11 @@ body,
 }
 
 .runner-canvas {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
+  max-height: 56vh;
   height: auto;
+  margin: 0 auto;
   border-radius: 14px;
   display: block;
   touch-action: none;
@@ -1185,18 +1190,18 @@ body,
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  min-width: 72px;
-  background: rgba(15, 23, 42, 0.88);
+  min-width: 74px;
+  background: linear-gradient(180deg, rgba(46, 58, 82, 0.94) 0%, rgba(15, 23, 42, 0.95) 100%);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  color: #f8fafc;
-  border: 1.5px solid rgba(212, 175, 55, 0.42);
-  border-radius: 14px;
-  padding: 9px 11px;
+  color: #fef9c3;
+  border: 1.5px solid rgba(234, 179, 8, 0.5);
+  border-radius: 15px;
+  padding: 8px 11px;
   font-size: 11px;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 245, 210, 0.28), inset 0 -3px 0 rgba(0, 0, 0, 0.38);
 }
 
 .side-badge .g-ico {
@@ -1231,14 +1236,14 @@ body,
   bottom: calc(12px + env(safe-area-inset-bottom));
   display: flex;
   align-items: flex-end;
-  gap: 6px;
-  background: rgba(15, 23, 42, 0.86);
+  gap: 7px;
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.94) 100%);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  padding: 6px 8px;
-  border-radius: 16px;
-  border: 1px solid rgba(212, 175, 55, 0.32);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  padding: 7px 9px;
+  border-radius: 18px;
+  border: 1.5px solid rgba(234, 179, 8, 0.45);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 245, 210, 0.22);
   z-index: 12;
 }
 
@@ -1828,6 +1833,31 @@ body,
     width: 56px;
     height: 56px;
   }
+}
+
+.ui-ico {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.45));
+}
+
+.ui-ico-sm {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  display: inline-block;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4));
+}
+
+.ui-ico-hub {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  margin: 0 auto;
+  display: block;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
 }
 
 /* Flying Reward Pill (Game Juice) */

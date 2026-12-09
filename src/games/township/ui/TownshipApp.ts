@@ -215,12 +215,12 @@ export class TownshipApp {
         <div class="ts-quest-pill hidden" id="ts-quest-pill"></div>
         <aside class="ts-side-left" id="ts-side-left">
           <button class="side-badge" data-act="events" title="Denní a týdenní eventy">
-            ${ICONS.events}
+            <img class="ui-ico" src="./sprites/ui_events.png" alt="Eventy" />
             <span>Eventy</span>
             <em class="badge hidden" id="badge-events">!</em>
           </button>
           <button class="side-badge" data-act="era" id="side-era-btn" title="Časová linie &amp; Monument">
-            <span id="side-era-ico">🗿</span>
+            <img class="ui-ico" id="side-era-img" src="./sprites/africa_totem.png" alt="Epocha" />
             <span id="side-era-label">Epocha</span>
           </button>
         </aside>
@@ -228,16 +228,16 @@ export class TownshipApp {
         <div class="ts-toast hidden" id="ts-toast"></div>
 
         <div class="ts-corner-bl" id="ts-corner-bl">
-          <button class="dock-btn dock-btn-lg" data-act="shop">${ICONS.shop}<span>Stavby</span></button>
-          <button class="dock-btn" data-act="market">${ICONS.market}<span>Trh</span></button>
-          <button class="dock-btn" data-act="barn">${ICONS.barn}<span>Stodola</span></button>
+          <button class="dock-btn dock-btn-lg" data-act="shop"><img class="ui-ico" src="./sprites/ui_build.png" alt="" /><span>Stavby</span></button>
+          <button class="dock-btn" data-act="market"><img class="ui-ico" src="./sprites/ui_market.png" alt="" /><span>Trh</span></button>
+          <button class="dock-btn" data-act="barn"><img class="ui-ico" src="./sprites/ui_barn.png" alt="" /><span>Stodola</span></button>
           <button class="dock-btn" data-act="move">${ICONS.move}<span>Přesun</span></button>
         </div>
 
         <div class="ts-corner-br" id="ts-corner-br">
-          <button class="dock-btn" data-act="helipad">${ICONS.helipad}<span id="lbl-heli">Vrtulník</span><em class="badge hidden" id="badge-heli">0</em></button>
-          <button class="dock-btn" data-act="train">${ICONS.train}<span id="lbl-train">Vlak</span><em class="badge hidden" id="badge-train">!</em></button>
-          <button class="dock-btn" data-act="ship">${ICONS.ship}<span id="lbl-ship">Loď</span></button>
+          <button class="dock-btn" data-act="helipad"><img class="ui-ico" id="ico-heli" src="./sprites/africa_courier.png" alt="" /><span id="lbl-heli">Posel</span><em class="badge hidden" id="badge-heli">0</em></button>
+          <button class="dock-btn" data-act="train"><img class="ui-ico" id="ico-train" src="./sprites/africa_caravan.png" alt="" /><span id="lbl-train">Karavana</span><em class="badge hidden" id="badge-train">!</em></button>
+          <button class="dock-btn" data-act="ship"><img class="ui-ico" id="ico-ship" src="./sprites/africa_canoe.png" alt="" /><span id="lbl-ship">Kánoe</span></button>
           <button class="play-fab" data-act="play-hub" title="Minihry">▶ <span id="play-fab-lvl">1</span></button>
         </div>
 
@@ -602,7 +602,7 @@ export class TownshipApp {
         <div class="hud-chip">${ICONS.pop} ${pop.current}/${pop.cap}</div>
       </div>
       <div class="hud-right">
-        <div class="hud-chip">${ICONS.coin} ${this.state.coins.toLocaleString('cs-CZ')}</div>
+        <div class="hud-chip"><img class="ui-ico-sm" src="./sprites/ui_coin.png" alt="" /> ${this.state.coins.toLocaleString('cs-CZ')}</div>
         <div class="hud-chip">${ICONS.tcash} ${this.state.tcash}</div>
         <button class="hud-chip hud-btn" id="btn-menu" title="Menu &amp; Nastavení">☰</button>
       </div>
@@ -616,10 +616,17 @@ export class TownshipApp {
     const playLvlEl = this.root.querySelector('#play-fab-lvl');
     if (playLvlEl) playLvlEl.textContent = String(this.state.match3Level);
 
-    const eraIco = this.root.querySelector('#side-era-ico');
+    const eraImg = this.root.querySelector<HTMLImageElement>('#side-era-img');
     const eraLbl = this.root.querySelector('#side-era-label');
-    if (eraIco) eraIco.textContent = era.monumentIcon;
+    if (eraImg) eraImg.src = `./sprites/${era.spriteOverrides?.monument ?? 'house'}.png`;
     if (eraLbl) eraLbl.textContent = `${era.name.split(':')[0]} (${this.state.monumentStage ?? 0}/3)`;
+
+    const icoHeli = this.root.querySelector<HTMLImageElement>('#ico-heli');
+    const icoTrain = this.root.querySelector<HTMLImageElement>('#ico-train');
+    const icoShip = this.root.querySelector<HTMLImageElement>('#ico-ship');
+    if (icoHeli) icoHeli.src = `./sprites/${era.spriteOverrides?.helipad ?? 'helipad'}.png`;
+    if (icoTrain) icoTrain.src = `./sprites/${era.spriteOverrides?.train ?? 'train'}.png`;
+    if (icoShip) icoShip.src = `./sprites/${era.spriteOverrides?.ship ?? 'ship'}.png`;
 
     const lblHeli = this.root.querySelector('#lbl-heli');
     const lblTrain = this.root.querySelector('#lbl-train');
@@ -1375,21 +1382,21 @@ export class TownshipApp {
         </div>
         <div class="play-hub-grid">
           <div class="play-hub-card">
-            <div class="play-hub-ico">🧩</div>
+            <img class="ui-ico-hub" src="./sprites/ui_match3.png" alt="Kostičky" />
             <strong>Kostičky</strong>
             <div class="muted">Level ${this.state.match3Level} • Série ${this.state.match3Streak ?? 0}</div>
             <p>Tvarované desky, power-upy, boostery a drahokamy. Odměna: mince + T-Cash + eventové hvězdy.</p>
             <button class="btn-primary" id="hub-go-m3">HRÁT</button>
           </div>
           <div class="play-hub-card">
-            <div class="play-hub-ico">⚔️</div>
+            <img class="ui-ico-hub" src="./sprites/ui_battle.png" alt="${era.unitName}" />
             <strong>${era.unitName}</strong>
             <div class="muted">Vlna ${this.state.runnerStage} • vs ${era.enemyName}</div>
             <p>Taktický postup po cestě: rozbíjej bedny se zbraněmi, vyhýbej se pastím a poraz bosse.</p>
             <button class="btn-primary" id="hub-go-run">HRÁT</button>
           </div>
           <div class="play-hub-card">
-            <div class="play-hub-ico">🧺</div>
+            <img class="ui-ico-hub" src="./sprites/ui_farmland.png" alt="Farmland Sběr" />
             <strong>Farmland Sběr</strong>
             <div class="muted">Ostrov ${era.name.split(':')[0]}</div>
             <p>Sbírej úrodu do batohu, nos ji do stodoly a vydělávej mince pro rozvoj města.</p>

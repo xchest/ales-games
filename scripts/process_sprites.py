@@ -41,7 +41,27 @@ OBJECTS = [
     "africa_canoe",
     "africa_hunter",
     "africa_beast",
+    "ui_build",
+    "ui_market",
+    "ui_barn",
+    "ui_events",
+    "ui_match3",
+    "ui_battle",
+    "ui_farmland",
+    "ui_coin",
 ]
+
+INNER_WHITE_OBJECTS = {
+    "tree",
+    "africa_baobab",
+    "africa_barn",
+    "africa_mill",
+    "africa_courier",
+    "africa_caravan_post",
+    "africa_corral",
+    "africa_canoe",
+    "africa_caravan",
+}
 
 
 def remove_white_bg_floodfill(img: Image.Image, remove_inner_white: bool = False) -> Image.Image:
@@ -143,7 +163,7 @@ def main() -> None:
             print(f"MISSING: {name}")
             continue
         with Image.open(src) as im:
-            out = remove_white_bg_floodfill(im, remove_inner_white=(name in ("tree", "africa_baobab")))
+            out = remove_white_bg_floodfill(im, remove_inner_white=(name in INNER_WHITE_OBJECTS))
             dst = OUT_DIR / f"{name}.png"
             out.save(dst, "PNG", optimize=True)
             corner_alpha = out.getpixel((0, 0))[3]
