@@ -1597,12 +1597,25 @@ body,
 
 .m3-launch-boosters {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
 }
 
 .m3-launch-boosters .m3-booster-btn {
   min-width: 76px;
   padding: 10px;
+}
+
+.m3-powerup-legend {
+  font-size: 11px;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+  padding: 5px 12px;
+  text-align: center;
+  max-width: 92%;
 }
 
 .m3-play-big {
@@ -1791,6 +1804,16 @@ body,
   stroke-dashoffset: 1200;
   filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.9));
   animation: m3-beam-shoot 0.32s ease-out forwards;
+}
+
+.m3-drone-beam {
+  stroke: #fbbf24;
+  stroke-width: 14;
+  stroke-linecap: round;
+  stroke-dasharray: 24 14;
+  stroke-dashoffset: 160;
+  filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.95));
+  animation: m3-beam-shoot 0.28s ease-out forwards;
 }
 
 @keyframes m3-beam-shoot {

@@ -33,8 +33,8 @@ const TILE_VISUALS = [
   },
 ];
 
-type SpecialKind = 'none' | 'rocket_h' | 'rocket_v' | 'bomb' | 'rainbow';
-type StartBooster = 'rocket_h' | 'bomb' | 'rainbow';
+type SpecialKind = 'none' | 'rocket_h' | 'rocket_v' | 'bomb' | 'helicopter' | 'rainbow';
+type StartBooster = 'rocket_h' | 'bomb' | 'helicopter' | 'rainbow';
 type ActiveTool = 'hammer' | 'row' | 'col' | null;
 
 interface Cell {
@@ -289,6 +289,47 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     }
   }
 
+  function getMostFrequentColors(count: number, excludeKind?: number): number[] {
+    const counts = new Map<number, number>();
+    for (let r = 0; r < SIZE; r++) {
+      for (let c = 0; c < SIZE; c++) {
+        const cell = grid[r]?.[c];
+        if (!cell || cell.blocked || cell.kind < 0 || cell.kind === excludeKind) continue;
+        counts.set(cell.kind, (counts.get(cell.kind) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, count)
+      .map(([kind]) => kind);
+  }
+
+  function pickDroneTargets(count: number, exclude: Set<string>): Array<{ r: number; c: number }> {
+    const candidates: Array<{ r: number; c: number; prio: number }> = [];
+    const needA = collectedA < goalNeedA;
+    const needB = collectedB < goalNeedB;
+
+    for (let r = 0; r < SIZE; r++) {
+      for (let c = 0; c < SIZE; c++) {
+        const key = `${r},${c}`;
+        if (exclude.has(key)) continue;
+        const cell = grid[r]?.[c];
+        if (!cell || cell.blocked) continue;
+        let prio = 0;
+        if (cell.kind === -3) prio = 6;
+        else if (cell.kind === -1) prio = 5;
+        else if (cell.chained) prio = 4;
+        else if ((cell.ice ?? 0) > 0) prio = 3;
+        else if ((needA && cell.kind === goalTypeA) || (needB && cell.kind === goalTypeB)) prio = 2;
+        else if (cell.kind >= 0) prio = 1;
+        if (prio > 0) candidates.push({ r, c, prio });
+      }
+    }
+
+    candidates.sort((a, b) => b.prio - a.prio || Math.random() - 0.5);
+    return candidates.slice(0, count).map(({ r, c }) => ({ r, c }));
+  }
+
   function findMatches(): { cells: Set<string>; specials: { r: number; c: number; kind: number; special: SpecialKind }[] } {
     const hRuns: Array<{ r: number; start: number; len: number; kind: number }> = [];
     const vRuns: Array<{ c: number; start: number; len: number; kind: number }> = [];
@@ -371,6 +412,38 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       }
     }
 
+    // 2x2 square -> Helicopter / Drone
+    for (let r = 0; r < SIZE - 1; r++) {
+      for (let c = 0; c < SIZE - 1; c++) {
+        const a = grid[r]?.[c];
+        const b = grid[r]?.[c + 1];
+        const d = grid[r + 1]?.[c];
+        const e = grid[r + 1]?.[c + 1];
+        if (
+          a &&
+          b &&
+          d &&
+          e &&
+          !a.blocked &&
+          !b.blocked &&
+          !d.blocked &&
+          !e.blocked &&
+          a.kind >= 0 &&
+          a.kind === b.kind &&
+          a.kind === d.kind &&
+          a.kind === e.kind
+        ) {
+          const sqKeys = [`${r},${c}`, `${r},${c + 1}`, `${r + 1},${c}`, `${r + 1},${c + 1}`];
+          for (const sk of sqKeys) matched.add(sk);
+          if (!sqKeys.some((sk) => usedPos.has(sk))) {
+            const spawnKey = `${r + 1},${c + 1}`;
+            usedPos.add(spawnKey);
+            specials.push({ r: r + 1, c: c + 1, kind: a.kind, special: 'helicopter' });
+          }
+        }
+      }
+    }
+
     return { cells: matched, specials };
   }
 
@@ -410,18 +483,36 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     } else if (cell.special === 'rocket_v') {
       for (let i = 0; i < SIZE; i++) extraClears.add(`${i},${c}`);
     } else if (cell.special === 'bomb') {
-      for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
+      for (let dr = -2; dr <= 2; dr++) {
+        for (let dc = -2; dc <= 2; dc++) {
           const rr = r + dr;
           const cc = c + dc;
           if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE) extraClears.add(`${rr},${cc}`);
         }
       }
+    } else if (cell.special === 'helicopter') {
+      const localExcl = new Set<string>([`${r},${c}`, ...extraClears]);
+      for (const [nr, nc] of [
+        [r - 1, c],
+        [r + 1, c],
+        [r, c - 1],
+        [r, c + 1],
+      ]) {
+        if (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && !grid[nr]?.[nc]?.blocked) {
+          const nk = `${nr},${nc}`;
+          extraClears.add(nk);
+          localExcl.add(nk);
+        }
+      }
+      for (const t of pickDroneTargets(1, localExcl)) {
+        extraClears.add(`${t.r},${t.c}`);
+      }
     } else if (cell.special === 'rainbow') {
-      const targetKind = cell.kind;
+      const topColors = new Set(getMostFrequentColors(opts.streak >= 2 ? 2 : 1));
       for (let rr = 0; rr < SIZE; rr++) {
         for (let cc = 0; cc < SIZE; cc++) {
-          if (grid[rr][cc]?.kind === targetKind) extraClears.add(`${rr},${cc}`);
+          const ck = grid[rr][cc]?.kind;
+          if (ck !== undefined && ck >= 0 && topColors.has(ck)) extraClears.add(`${rr},${cc}`);
         }
       }
     }
@@ -480,6 +571,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     const rocketsH: number[] = [];
     const rocketsV: number[] = [];
     const bombs: Array<{ r: number; c: number }> = [];
+    const drones: Array<{ from: { r: number; c: number }; to: { r: number; c: number } }> = [];
     const rainbows: Array<{ r: number; c: number }> = rainbowOrigin ? [rainbowOrigin] : [];
 
     while (queue.length > 0) {
@@ -499,19 +591,36 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         for (let i = 0; i < SIZE; i++) queue.push(`${i},${c}`);
       } else if (cell.special === 'bomb') {
         bombs.push({ r, c });
-        for (let dr = -1; dr <= 1; dr++) {
-          for (let dc = -1; dc <= 1; dc++) {
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
             const rr = r + dr;
             const cc = c + dc;
             if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE) queue.push(`${rr},${cc}`);
           }
         }
+      } else if (cell.special === 'helicopter') {
+        for (const [nr, nc] of [
+          [r - 1, c],
+          [r + 1, c],
+          [r, c - 1],
+          [r, c + 1],
+        ]) {
+          if (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && !grid[nr]?.[nc]?.blocked) {
+            queue.push(`${nr},${nc}`);
+          }
+        }
+        const targets = pickDroneTargets(1, clearedSet);
+        for (const t of targets) {
+          drones.push({ from: { r, c }, to: t });
+          queue.push(`${t.r},${t.c}`);
+        }
       } else if (cell.special === 'rainbow') {
         rainbows.push({ r, c });
-        const targetKind = cell.kind;
+        const topColors = new Set(getMostFrequentColors(opts.streak >= 2 ? 2 : 1));
         for (let rr = 0; rr < SIZE; rr++) {
           for (let cc = 0; cc < SIZE; cc++) {
-            if (grid[rr][cc]?.kind === targetKind) queue.push(`${rr},${cc}`);
+            const ck = grid[rr][cc]?.kind;
+            if (ck !== undefined && ck >= 0 && topColors.has(ck)) queue.push(`${rr},${cc}`);
           }
         }
       }
@@ -519,22 +628,30 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
     const parts: string[] = [];
     let hasRainbow = rainbows.length > 0;
-    let shake = bombs.length > 0 || hasRainbow;
+    let shake = bombs.length > 0 || hasRainbow || drones.length > 0;
 
-    if (hasRainbow) {
-      const orig = rainbows[0];
-      const ox = orig.c * 100 + 50;
-      const oy = orig.r * 100 + 50;
-      const lines = Array.from(clearedSet)
-        .map((k, idx) => {
+    if (hasRainbow || drones.length > 0) {
+      const svgLines: string[] = [];
+      if (hasRainbow) {
+        const orig = rainbows[0];
+        const ox = orig.c * 100 + 50;
+        const oy = orig.r * 100 + 50;
+        Array.from(clearedSet).forEach((k, idx) => {
           const [tr, tc] = k.split(',').map(Number);
           const tx = tc * 100 + 50;
           const ty = tr * 100 + 50;
           const hue = (idx * 37) % 360;
-          return `<line class="m3-rainbow-beam" x1="${ox}" y1="${oy}" x2="${tx}" y2="${ty}" stroke="hsl(${hue}, 95%, 65%)" />`;
-        })
-        .join('');
-      parts.push(`<svg class="m3-vfx-svg" viewBox="0 0 800 800">${lines}</svg>`);
+          svgLines.push(`<line class="m3-rainbow-beam" x1="${ox}" y1="${oy}" x2="${tx}" y2="${ty}" stroke="hsl(${hue}, 95%, 65%)" />`);
+        });
+      }
+      for (const drn of drones) {
+        const fx = drn.from.c * 100 + 50;
+        const fy = drn.from.r * 100 + 50;
+        const tx = drn.to.c * 100 + 50;
+        const ty = drn.to.r * 100 + 50;
+        svgLines.push(`<line class="m3-drone-beam" x1="${fx}" y1="${fy}" x2="${tx}" y2="${ty}" />`);
+      }
+      parts.push(`<svg class="m3-vfx-svg" viewBox="0 0 ${SIZE * 100} ${SIZE * 100}">${svgLines.join('')}</svg>`);
     }
 
     const cellPct = 100 / SIZE;
@@ -560,9 +677,11 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       const avgR = sumR / clearedSet.size;
       const avgC = sumC / clearedSet.size;
       const label = hasRainbow
-        ? '🪩 DUHOVÝ BLESK!'
+        ? '🪩 DISCO BLESK!'
+        : drones.length > 0
+        ? '🚁 DRON!'
         : bombs.length > 0
-        ? '💥 BOOM!'
+        ? '🧨 DYNAMIT!'
         : rocketsH.length > 0 || rocketsV.length > 0
         ? '🚀 ZÁSAH!'
         : `+${clearedSet.size}`;
@@ -702,23 +821,59 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     grid[r2][c2] = a;
     comboCount = 0;
 
-    // Rainbow swap with any gem
+    // Rainbow / Disco Ball swap (with normal gem or another special)
     if (a.special === 'rainbow' || b.special === 'rainbow') {
       movesLeft--;
       movesUsed++;
       selected = null;
       const clearSet = new Set<string>([`${r1},${c1}`, `${r2},${c2}`]);
+      const other = a.special === 'rainbow' ? b : a;
       if (a.special === 'rainbow' && b.special === 'rainbow') {
         for (let r = 0; r < SIZE; r++) {
           for (let c = 0; c < SIZE; c++) {
             if (!grid[r][c]?.blocked) clearSet.add(`${r},${c}`);
           }
         }
-      } else {
-        const targetKind = a.special === 'rainbow' ? b.kind : a.kind;
+      } else if (other.special !== 'none') {
+        const topColor = getMostFrequentColors(1)[0];
+        const colorCells: Array<{ r: number; c: number }> = [];
         for (let r = 0; r < SIZE; r++) {
           for (let c = 0; c < SIZE; c++) {
-            if (grid[r][c]?.kind === targetKind) clearSet.add(`${r},${c}`);
+            if (grid[r][c]?.kind === topColor) {
+              clearSet.add(`${r},${c}`);
+              colorCells.push({ r, c });
+            }
+          }
+        }
+        if (other.special === 'helicopter') {
+          for (const t of pickDroneTargets(4, clearSet)) clearSet.add(`${t.r},${t.c}`);
+        } else if (other.special === 'rocket_h' || other.special === 'rocket_v') {
+          colorCells.slice(0, 4).forEach((pos, idx) => {
+            if (idx % 2 === 0) {
+              for (let i = 0; i < SIZE; i++) clearSet.add(`${pos.r},${i}`);
+            } else {
+              for (let i = 0; i < SIZE; i++) clearSet.add(`${i},${pos.c}`);
+            }
+          });
+        } else if (other.special === 'bomb') {
+          for (const pos of colorCells.slice(0, 4)) {
+            for (let dr = -1; dr <= 1; dr++) {
+              for (let dc = -1; dc <= 1; dc++) {
+                const rr = pos.r + dr;
+                const cc = pos.c + dc;
+                if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE) clearSet.add(`${rr},${cc}`);
+              }
+            }
+          }
+        }
+      } else {
+        const targetKind = other.kind;
+        const extraColors = opts.streak >= 2 ? getMostFrequentColors(1, targetKind) : [];
+        const targetSet = new Set<number>([targetKind, ...extraColors]);
+        for (let r = 0; r < SIZE; r++) {
+          for (let c = 0; c < SIZE; c++) {
+            const ck = grid[r][c]?.kind;
+            if (ck !== undefined && ck >= 0 && targetSet.has(ck)) clearSet.add(`${r},${c}`);
           }
         }
       }
@@ -727,32 +882,62 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       return;
     }
 
-    // Two specials swapped together -> immediate super-combo!
+    // Two specials swapped together -> full Township super-combo matrix
     if (a.special !== 'none' && b.special !== 'none') {
       movesLeft--;
       movesUsed++;
       selected = null;
-      const clearSet = new Set<string>();
+      const clearSet = new Set<string>([`${r1},${c1}`, `${r2},${c2}`]);
+      const pair = [a.special, b.special];
+      const hasDrone = pair.includes('helicopter');
+      const isDoubleDrone = a.special === 'helicopter' && b.special === 'helicopter';
       const isDoubleBomb = a.special === 'bomb' && b.special === 'bomb';
-      const hasBomb = a.special === 'bomb' || b.special === 'bomb';
-      const isDoubleRocket = !hasBomb;
+      const hasBomb = pair.includes('bomb');
+      const hasRocket = pair.includes('rocket_h') || pair.includes('rocket_v');
 
-      if (isDoubleBomb) {
+      if (isDoubleDrone) {
+        for (const [nr, nc] of [
+          [r2 - 1, c2],
+          [r2 + 1, c2],
+          [r2, c2 - 1],
+          [r2, c2 + 1],
+        ]) {
+          if (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && !grid[nr]?.[nc]?.blocked) {
+            clearSet.add(`${nr},${nc}`);
+          }
+        }
+        for (const t of pickDroneTargets(3, clearSet)) clearSet.add(`${t.r},${t.c}`);
+      } else if (hasDrone && hasRocket) {
+        const target = pickDroneTargets(1, clearSet)[0] ?? { r: r2, c: c2 };
+        for (let i = 0; i < SIZE; i++) {
+          clearSet.add(`${target.r},${i}`);
+          clearSet.add(`${i},${target.c}`);
+        }
+      } else if (hasDrone && hasBomb) {
+        const target = pickDroneTargets(1, clearSet)[0] ?? { r: r2, c: c2 };
         for (let dr = -2; dr <= 2; dr++) {
           for (let dc = -2; dc <= 2; dc++) {
+            const rr = target.r + dr;
+            const cc = target.c + dc;
+            if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE) clearSet.add(`${rr},${cc}`);
+          }
+        }
+      } else if (isDoubleBomb) {
+        for (let dr = -3; dr <= 3; dr++) {
+          for (let dc = -3; dc <= 3; dc++) {
             const rr = r2 + dr;
             const cc = c2 + dc;
             if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE) clearSet.add(`${rr},${cc}`);
           }
         }
-      } else if (hasBomb) {
+      } else if (hasBomb && hasRocket) {
         for (let d = -1; d <= 1; d++) {
           for (let i = 0; i < SIZE; i++) {
             if (r2 + d >= 0 && r2 + d < SIZE) clearSet.add(`${r2 + d},${i}`);
             if (c2 + d >= 0 && c2 + d < SIZE) clearSet.add(`${i},${c2 + d}`);
           }
         }
-      } else if (isDoubleRocket) {
+      } else {
         for (let i = 0; i < SIZE; i++) {
           clearSet.add(`${r2},${i}`);
           clearSet.add(`${i},${c2}`);
@@ -853,10 +1038,12 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
             </div>
             <div class="m3-launch-label">Vyber startovní booster zdarma:</div>
             <div class="m3-launch-boosters">
+              <button class="m3-booster-btn ${startBooster === 'helicopter' ? 'active' : ''}" data-sb="helicopter">🚁<span>Dron</span></button>
               <button class="m3-booster-btn ${startBooster === 'rocket_h' ? 'active' : ''}" data-sb="rocket_h">🚀<span>Raketa</span></button>
-              <button class="m3-booster-btn ${startBooster === 'bomb' ? 'active' : ''}" data-sb="bomb">💣<span>Dynamit</span></button>
-              <button class="m3-booster-btn ${startBooster === 'rainbow' ? 'active' : ''}" data-sb="rainbow">🪩<span>Duhová</span></button>
+              <button class="m3-booster-btn ${startBooster === 'bomb' ? 'active' : ''}" data-sb="bomb">🧨<span>Dynamit</span></button>
+              <button class="m3-booster-btn ${startBooster === 'rainbow' ? 'active' : ''}" data-sb="rainbow">🪩<span>Discokoule</span></button>
             </div>
+            <div class="m3-powerup-legend">2×2 = 🚁 Dron • 4 = 🚀 Raketa • T/L = 🧨 Dynamit • 5 = 🪩 Discokoule • spoj 2 = Mega kombo</div>
             <button class="btn-primary m3-play-big" id="m3-start-btn">HRÁT LEVEL ${currentLevel}</button>
           </div>
         </div>
@@ -936,7 +1123,9 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                             : cell.special === 'rocket_v'
                             ? '↕️'
                             : cell.special === 'bomb'
-                            ? '💣'
+                            ? '🧨'
+                            : cell.special === 'helicopter'
+                            ? '🚁'
                             : '';
                         return `
                           <button class="m3-cell ${hasCarpet} ${iceClass} ${chainClass} ${isSel ? 'sel' : ''} ${cell.special !== 'none' ? 'special' : ''} ${isRainbow ? 'rainbow' : ''} ${isClr ? 'm3-clearing' : ''} ${isDrop ? 'm3-drop' : ''}" style="background:${isRainbow ? 'linear-gradient(135deg,#f43f5e,#f59e0b,#22c55e,#38bdf8,#a855f7)' : vis.bg}" data-r="${r}" data-c="${c}">
@@ -1168,8 +1357,16 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         selected = { r, c };
         render();
       } else if (selected.r === r && selected.c === c) {
-        selected = null;
-        render();
+        if (cur.special !== 'none') {
+          movesLeft--;
+          movesUsed++;
+          selected = null;
+          comboCount = 0;
+          void resolveAllClears(new Set([`${r},${c}`]), [], cur.special === 'rainbow' ? { r, c } : undefined);
+        } else {
+          selected = null;
+          render();
+        }
       } else if (Math.abs(selected.r - r) + Math.abs(selected.c - c) === 1) {
         void trySwap(selected.r, selected.c, r, c);
       } else {
