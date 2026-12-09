@@ -36,15 +36,21 @@ function navigate(): void {
     activeTownship = null;
   }
 
-  if (hash === '#township') {
-    activeTownship = new TownshipApp(appEl, () => {
-      window.location.hash = '#hub';
-    });
+  if (hash === '#township' || hash === '#match3' || hash === '#runner' || hash === '#farmland') {
+    const initialModal =
+      hash === '#match3' ? 'match3' : hash === '#runner' ? 'runner' : hash === '#farmland' ? 'farmland' : undefined;
+    activeTownship = new TownshipApp(
+      appEl,
+      () => {
+        window.location.hash = '#hub';
+      },
+      initialModal
+    );
   } else {
     renderHubView(
       appEl,
-      (gameId) => {
-        window.location.hash = `#${gameId}`;
+      (target) => {
+        window.location.hash = `#${target}`;
       },
       {
         canInstallPwa: deferredPrompt !== null,

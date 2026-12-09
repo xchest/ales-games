@@ -137,13 +137,17 @@ export class TownshipApp {
   private modalEl!: HTMLElement;
   private toastEl!: HTMLElement;
 
-  constructor(root: HTMLElement, onBackToHub: () => void) {
+  constructor(root: HTMLElement, onBackToHub: () => void, initialModal?: 'match3' | 'runner' | 'farmland') {
     this.root = root;
     this.onBackToHub = onBackToHub;
     const loaded = loadLocalSave<TownshipState>(TOWNSHIP_SAVE_KEY, TOWNSHIP_SAVE_VERSION);
     this.state = ensureTownshipDefaults(loaded ?? createInitialTownshipState());
     tickTownship(this.state, Date.now());
     this.mount();
+    if (initialModal) {
+      this.modal = { type: initialModal };
+      this.renderModal();
+    }
   }
 
   public destroy(): void {

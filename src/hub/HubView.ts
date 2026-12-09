@@ -1,99 +1,108 @@
+import { audio } from '../shared/audio';
+import { loadLocalSave } from '../shared/save';
+import { getEra } from '../games/township/data/eras';
+import { TOWNSHIP_SAVE_KEY, TOWNSHIP_SAVE_VERSION } from '../games/township/state/engine';
+import type { TownshipState } from '../games/township/state/types';
+
+export type LaunchTarget = 'township' | 'match3' | 'runner' | 'farmland';
+
 export interface HubOptions {
   canInstallPwa: boolean;
   onInstallPwa: () => void;
 }
 
+function readProgressLabel(): string {
+  try {
+    const saved = loadLocalSave<TownshipState>(TOWNSHIP_SAVE_KEY, TOWNSHIP_SAVE_VERSION);
+    if (!saved) return '✨ Nové dobrodružství';
+    const era = getEra(saved.eraIndex ?? 0);
+    const pts = Math.round((saved.challengePoints ?? 0) * 100) / 100;
+    return `${era.monumentIcon} ${era.name} • Lvl ${saved.level ?? 1} • 🪙 ${saved.coins ?? 0} • 🏅 ${pts} b`;
+  } catch {
+    return '✨ Nové dobrodružství';
+  }
+}
+
 export function renderHubView(
   container: HTMLElement,
-  onLaunchGame: (gameId: 'township') => void,
+  onLaunchGame: (target: LaunchTarget) => void,
   opts?: HubOptions
 ): void {
+  const progressText = readProgressLabel();
+
   container.innerHTML = `
-    <div class="hub-page">
-      <header class="hub-header">
-        <div class="hub-badge">PWA • PC + iPhone • 0 Kč</div>
-        <h1>Alešovy Hry</h1>
-        <p class="hub-subtitle">
-          Vlastní herní portál bez reklam, bez paywallů a bez utrácení za prémiovou měnu.
-        </p>
-        ${
-          opts?.canInstallPwa
-            ? `<button class="btn-primary hub-install-btn" id="btn-install-pwa">📲 Nainstalovat jako aplikaci (PC / Chrome)</button>`
-            : ''
-        }
+    <div class="splash-page" id="splash-page">
+      <div class="splash-bg" style="background-image:url('./sprites/hero_splash.jpg')"></div>
+      <div class="splash-vignette"></div>
+      <div class="splash-particles" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+
+      <header class="splash-topbar">
+        <div class="splash-progress-pill">${progressText}</div>
+        <div class="splash-top-actions">
+          ${
+            opts?.canInstallPwa
+              ? `<button class="splash-chip-btn" id="btn-install-pwa">📲 Instalovat</button>`
+              : ''
+          }
+          <button class="splash-chip-btn" id="btn-ios-hint" title="Instalace na iPhone">? iPhone</button>
+        </div>
       </header>
 
-      <main class="hub-grid">
-        <article class="game-card active-card">
-          <div class="game-card-top">
-            <span class="game-emoji">🏘️</span>
-            <span class="status-pill ready">Hra #1 • Aktivní</span>
-          </div>
-          <h2>Alešov: Město • Kostičky • Vojáci</h2>
-          <p>
-            Spojený svět bez reklam a mikrotransakcí: stavěj izometrické město a farmu,
-            vydělávej skládáním kostiček (Match-3), dobývej vlny přes multiplikátorové brány
-            a plň denní i týdenní eventy!
-          </p>
-          <ul class="feature-list">
-            <li>🏘️ Farma, zvířata, továrny, vrtulník, vlak, trh a vylepšování</li>
-            <li>🧩 Skládání kostiček (rakety, bomby, bedny, rostoucí obtížnost)</li>
-            <li>⚔️ Vojáci &amp; Brány (multiplikátory, střelba, bossové) + ☁️ GitHub Cloud Save</li>
-          </ul>
-          <button class="btn-primary hub-play-btn" id="play-township">
-            Hrát Alešov (3 v 1)
-          </button>
-        </article>
+      <div class="splash-ios-popover hidden" id="splash-ios-popover">
+        <strong>Instalace na iPhone (Safari / Chrome):</strong>
+        <span>Klepni na <em>Sdílet</em> (čtvereček se šipkou) → <em>Přidat na plochu</em>.</span>
+      </div>
 
-        <article class="game-card coming-card">
-          <div class="game-card-top">
-            <span class="game-emoji">🚜</span>
-            <span class="status-pill soon">Hra #2 • Připravuje se</span>
-          </div>
-          <h2>Farmland: Ostrovní Farma</h2>
-          <p>
-            Akční farmaření s joystickem: běhej panáčkem po ostrově, automatická sklizeň na dotek,
-            stohy úrody na zádech, stánky na prodej a odemykání nových ostrovů.
-          </p>
-          <ul class="feature-list">
-            <li>🕹️ Virtuální joystick + WASD</li>
-            <li>🐮 Krávy, ovce, rybaření, pomocníci</li>
-            <li>🏝️ Rozšiřování ostrovů bez reklam</li>
-          </ul>
-          <button class="btn-secondary" disabled>Připravuje se — Hra #2</button>
-        </article>
-
-        <article class="game-card coming-card">
-          <div class="game-card-top">
-            <span class="game-emoji">⚔️</span>
-            <span class="status-pill soon">Hra #3 • Připravuje se</span>
-          </div>
-          <h2>Top War: Multiplikátor &amp; Základna</h2>
-          <p>
-            Kombinace merge základny a akční běhačky s panáčkem: probíhej modrými a červenými branami
-            (×2, +15, ÷2), sbírej armádu, nič vlny vojáků a vylepšuj jednotky na mapě.
-          </p>
-          <ul class="feature-list">
-            <li>🚪 Taktické multiplikátorové brány</li>
-            <li>🪖 Merge jednotek na mřížce základny</li>
-            <li>💥 Bossové a vlny nepřátel</li>
-          </ul>
-          <button class="btn-secondary" disabled>Připravuje se — Hra #3</button>
-        </article>
+      <main class="splash-hero">
+        <div class="splash-emblem">
+          <div class="splash-badge">0 Kč • BEZ REKLAM • PC + iPHONE</div>
+          <h1 class="splash-title">ALEŠOV</h1>
+          <div class="splash-tagline">MĚSTO • KOSTIČKY • VOJÁCI</div>
+        </div>
       </main>
 
-      <footer class="hub-footer">
-        <p>
-          <strong>Instalace na iPhone (Chrome / Safari):</strong> Otevři stránku → klepni na
-          <em>Sdílet</em> (ikona čtverečku se šipkou) → <em>Přidat na plochu</em>. Na PC v Chrome klikni na ikonu instalace v adresním řádku.
-        </p>
+      <footer class="splash-cta-wrap">
+        <button class="splash-play-btn" id="play-township">
+          <span class="splash-play-icon">▶</span>
+          <span>HRÁT</span>
+        </button>
+
+        <div class="splash-quick-row">
+          <button class="splash-quick-pill" data-go="township">🏘️ Město</button>
+          <button class="splash-quick-pill" data-go="match3">🧩 Kostičky</button>
+          <button class="splash-quick-pill" data-go="runner">⚔️ Vojáci</button>
+        </div>
       </footer>
     </div>
   `;
 
-  const installBtn = container.querySelector<HTMLButtonElement>('#btn-install-pwa');
-  installBtn?.addEventListener('click', () => opts?.onInstallPwa());
+  const splashEl = container.querySelector<HTMLElement>('#splash-page');
+  const launchWithTransition = (target: LaunchTarget): void => {
+    audio.playChime();
+    splashEl?.classList.add('splash-leaving');
+    window.setTimeout(() => {
+      onLaunchGame(target);
+    }, 220);
+  };
 
-  const btn = container.querySelector<HTMLButtonElement>('#play-township');
-  btn?.addEventListener('click', () => onLaunchGame('township'));
+  container.querySelector<HTMLButtonElement>('#btn-install-pwa')?.addEventListener('click', () => opts?.onInstallPwa());
+
+  const iosPopover = container.querySelector<HTMLElement>('#splash-ios-popover');
+  container.querySelector<HTMLButtonElement>('#btn-ios-hint')?.addEventListener('click', () => {
+    audio.playPop();
+    iosPopover?.classList.toggle('hidden');
+  });
+
+  container.querySelector<HTMLButtonElement>('#play-township')?.addEventListener('click', () => {
+    launchWithTransition('township');
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = (btn.dataset.go as LaunchTarget) || 'township';
+      launchWithTransition(target);
+    });
+  });
 }
