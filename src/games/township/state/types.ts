@@ -129,6 +129,8 @@ export interface TownshipState {
   eraIndex: number;
   monumentStage: number;
   clovers: number;
+  challengePoints?: number;
+  purchasedRunnerSoldiers?: number;
   factoryLevels: Record<string, number>;
   completedQuests: string[];
   dailyKey: string;

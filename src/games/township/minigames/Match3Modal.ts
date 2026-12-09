@@ -38,12 +38,13 @@ type StartBooster = 'rocket_h' | 'bomb' | 'rainbow';
 type ActiveTool = 'hammer' | 'row' | 'col' | null;
 
 interface Cell {
-  kind: number; // -1 = crate, -2 = blocked void
+  kind: number; // -1 = crate, -2 = blocked void, -3 = adjacent-color orb
   special: SpecialKind;
   blocked?: boolean;
   crateHp?: number;
   ice?: number;
   chained?: boolean;
+  orbColor?: number;
 }
 
 export interface Match3Options {
@@ -52,7 +53,7 @@ export interface Match3Options {
   eraIcons?: string[];
   tcash: number;
   onSpendTcash: (amount: number) => boolean;
-  onWin: () => void;
+  onWin: (pointsEarned: number) => void;
   onClose: () => void;
 }
 
@@ -70,9 +71,13 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   let phase: 'launch' | 'playing' | 'won' | 'lost' = 'launch';
   let startBooster: StartBooster = 'rocket_h';
   let movesLeft = maxMoves;
+  let movesUsed = 0;
   let collectedA = 0;
   let collectedB = 0;
   let cratesBroken = 0;
+  let orbTarget = 0;
+  let orbsCollected = 0;
+  let lastEarnedPoints = 0;
   let iceTarget = 0;
   let iceBroken = 0;
   let chainTarget = 0;
@@ -113,12 +118,23 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     return { kind: Math.floor(Math.random() * numColors), special: 'none' };
   }
 
+  function computeEfficiencyPoints(used: number, par: number): number {
+    if (used <= Math.ceil(par * 0.25)) return 4;
+    if (used <= Math.ceil(par * 0.5)) return 3;
+    if (used <= Math.ceil(par * 0.75)) return 2;
+    if (used <= par) return 1;
+    return 0.25;
+  }
+
   function initBoard(): void {
     SIZE = currentLevel <= 2 ? 6 : currentLevel <= 5 ? 7 : 8;
     movesLeft = maxMoves;
+    movesUsed = 0;
     collectedA = 0;
     collectedB = 0;
     cratesBroken = 0;
+    orbsCollected = 0;
+    lastEarnedPoints = 0;
     iceBroken = 0;
     chainsBroken = 0;
     carpetCovered = 0;
@@ -236,6 +252,26 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       carpetTarget = Math.max(8, Math.floor(activeCells * 0.45));
     }
 
+    // Colored Orbs: pop by matching adjacent gems of the same color (or special hit)
+    orbTarget = Math.min(5, 2 + Math.floor(currentLevel / 2));
+    let orbsPlaced = 0;
+    let og = 0;
+    while (orbsPlaced < orbTarget && og < 120) {
+      og++;
+      const rr = Math.floor(Math.random() * SIZE);
+      const cc = Math.floor(Math.random() * SIZE);
+      const cur = grid[rr][cc];
+      if (cur && !cur.blocked && cur.kind >= 0 && !cur.ice && !cur.chained) {
+        grid[rr][cc] = {
+          kind: -3,
+          special: 'none',
+          orbColor: Math.floor(Math.random() * numColors),
+        };
+        orbsPlaced++;
+      }
+    }
+    orbTarget = orbsPlaced;
+
     // Place chosen start booster on a random active gem
     const candidates: Array<{ r: number; c: number }> = [];
     for (let r = 1; r < SIZE - 1; r++) {
@@ -351,6 +387,11 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       grid[r][c] = null;
       return;
     }
+    if (cell.kind === -3) {
+      orbsCollected++;
+      grid[r][c] = null;
+      return;
+    }
 
     if (cell.chained) {
       cell.chained = false;
@@ -417,18 +458,16 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       collectedA >= goalNeedA &&
       collectedB >= goalNeedB &&
       cratesBroken >= crateTarget &&
+      orbsCollected >= orbTarget &&
       iceBroken >= iceTarget &&
       chainsBroken >= chainTarget &&
       carpetCovered >= carpetTarget;
     if (wonGoals) {
       phase = 'won';
+      lastEarnedPoints = computeEfficiencyPoints(movesUsed, maxMoves);
       audio.playLevelUp();
-      opts.onWin();
+      opts.onWin(lastEarnedPoints);
       return;
-    }
-    if (movesLeft <= 0) {
-      phase = 'lost';
-      audio.playError();
     }
   }
 
@@ -563,6 +602,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
       const extra = new Set<string>();
       const clearedSet = new Set<string>();
+      const clearedColors = new Map<string, number>();
       const spreadCarpet =
         carpetTarget > 0 &&
         Array.from(toClear).some((k) => {
@@ -574,6 +614,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         const [r, c] = key.split(',').map(Number);
         if (clearedSet.has(key)) continue;
         clearedSet.add(key);
+        const cellKind = grid[r]?.[c]?.kind ?? -1;
+        if (cellKind >= 0) clearedColors.set(key, cellKind);
         clearCell(r, c, extra);
       }
 
@@ -584,6 +626,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
           if (clearedSet.has(key)) continue;
           clearedSet.add(key);
           const [r, c] = key.split(',').map(Number);
+          const cellKind = grid[r]?.[c]?.kind ?? -1;
+          if (cellKind >= 0) clearedColors.set(key, cellKind);
           clearCell(r, c, extra);
         }
       }
@@ -601,6 +645,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
       for (const key of clearedSet) {
         const [r, c] = key.split(',').map(Number);
+        const matchColor = clearedColors.get(key);
         for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const nr = r + dr;
           const nc = c + dc;
@@ -613,6 +658,9 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
               cratesBroken++;
               grid[nr][nc] = null;
             }
+          } else if (adj?.kind === -3 && matchColor !== undefined && adj.orbColor === matchColor) {
+            orbsCollected++;
+            grid[nr][nc] = null;
           }
         }
       }
@@ -657,6 +705,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     // Rainbow swap with any gem
     if (a.special === 'rainbow' || b.special === 'rainbow') {
       movesLeft--;
+      movesUsed++;
       selected = null;
       const clearSet = new Set<string>([`${r1},${c1}`, `${r2},${c2}`]);
       if (a.special === 'rainbow' && b.special === 'rainbow') {
@@ -681,6 +730,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     // Two specials swapped together -> immediate super-combo!
     if (a.special !== 'none' && b.special !== 'none') {
       movesLeft--;
+      movesUsed++;
       selected = null;
       const clearSet = new Set<string>();
       const isDoubleBomb = a.special === 'bomb' && b.special === 'bomb';
@@ -722,6 +772,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     }
 
     movesLeft--;
+    movesUsed++;
     selected = null;
     await resolveAllClears(first.cells, first.specials);
   }
@@ -779,9 +830,11 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     const remA = Math.max(0, goalNeedA - collectedA);
     const remB = Math.max(0, goalNeedB - collectedB);
     const remCrates = Math.max(0, crateTarget - cratesBroken);
+    const remOrbs = Math.max(0, orbTarget - orbsCollected);
     const remIce = Math.max(0, iceTarget - iceBroken);
     const remChains = Math.max(0, chainTarget - chainsBroken);
     const remCarpet = Math.max(0, carpetTarget - carpetCovered);
+    const livePts = computeEfficiencyPoints(movesUsed, maxMoves);
 
     if (phase === 'launch') {
       container.classList.remove('hidden');
@@ -834,13 +887,15 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         </div>
         <div class="m3-arena">
           <div class="m3-side-left">
-            <div class="m3-moves-box ${movesLeft <= 5 ? 'low' : ''}">
-              <span class="m3-moves-lbl">TAHY</span>
-              <strong>${movesLeft}</strong>
+            <div class="m3-moves-box ${movesLeft <= 0 ? 'overtime' : movesLeft <= 5 ? 'low' : ''}">
+              <span class="m3-moves-lbl">${movesLeft > 0 ? 'TAHY' : 'PŘESČAS'}</span>
+              <strong>${movesLeft > 0 ? movesLeft : `+${Math.abs(movesLeft)}`}</strong>
+              <span class="m3-pts-pill">🏅 +${livePts} b</span>
             </div>
             <div class="m3-goals-col">
               <div class="m3-goal-row">${visA.svg} <strong>${remA === 0 ? '✅' : remA}</strong></div>
               <div class="m3-goal-row">${visB.svg} <strong>${remB === 0 ? '✅' : remB}</strong></div>
+              ${orbTarget > 0 ? `<div class="m3-goal-row"><span>🔮</span> <strong>${remOrbs === 0 ? '✅' : remOrbs}</strong></div>` : ''}
               ${crateTarget > 0 ? `<div class="m3-goal-row"><img src="./sprites/m3_crate.png" class="m3-crate-mini" alt="Bedna"/> <strong>${remCrates === 0 ? '✅' : remCrates}</strong></div>` : ''}
               ${iceTarget > 0 ? `<div class="m3-goal-row"><span>🧊</span> <strong>${remIce === 0 ? '✅' : remIce}</strong></div>` : ''}
               ${chainTarget > 0 ? `<div class="m3-goal-row"><span>⛓️</span> <strong>${remChains === 0 ? '✅' : remChains}</strong></div>` : ''}
@@ -866,6 +921,10 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                         if (cell.kind === -1) {
                           const hpClass = (cell.crateHp ?? 1) > 1 ? 'crate-2' : '';
                           return `<button class="m3-cell crate ${hpClass} ${hasCarpet} ${isSel ? 'sel' : ''} ${isClr ? 'm3-clearing' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" draggable="false" />${(cell.crateHp ?? 1) > 1 ? '<em class="m3-sp">2</em>' : ''}</button>`;
+                        }
+                        if (cell.kind === -3) {
+                          const orbVis = TILE_VISUALS[cell.orbColor ?? 0];
+                          return `<button class="m3-cell m3-orb ${hasCarpet} ${isClr ? 'm3-clearing' : ''}" style="background:${orbVis.bg}" data-r="${r}" data-c="${c}" title="Spáruj stejnou barvu vedle koule">${orbVis.svg}<span class="m3-orb-ring"></span></button>`;
                         }
                         const vis = TILE_VISUALS[cell.kind];
                         const isRainbow = cell.special === 'rainbow';
@@ -913,7 +972,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         ${
           phase === 'won'
             ? `<div class="m3-result win">
-                <strong>🎉 Level ${currentLevel} dokončen!</strong>
+                <strong>🎉 Level ${currentLevel} dokončen! (+${lastEarnedPoints} 🏅)</strong>
                 <div class="modal-actions-row">
                   <button class="btn-primary btn-sm" id="m3-next">Další level</button>
                   <button class="btn-secondary btn-sm" id="m3-done">Zpět do města</button>

@@ -39,6 +39,7 @@ import {
   buyBuilding,
   buyMarketOffer,
   canFulfillOrder,
+  CHALLENGE_REWARDS,
   claimBonusChest,
   claimDailyTask,
   claimMayorQuest,
@@ -67,6 +68,7 @@ import {
   recordFarmlandHarvest,
   recordMatch3Win,
   recordRunnerWin,
+  redeemChallengeReward,
   refreshMarketEarly,
   removeBuilding,
   rerollTrainCrates,
@@ -795,8 +797,8 @@ export class TownshipApp {
           this.renderHud();
           return true;
         },
-        onWin: () => {
-          this.handleActionResult(recordMatch3Win(this.state), () => audio.playLevelUp());
+        onWin: (pointsEarned) => {
+          this.handleActionResult(recordMatch3Win(this.state, Date.now(), pointsEarned), () => audio.playLevelUp());
         },
         onClose: () => this.closeModal(),
       });
@@ -1380,6 +1382,8 @@ export class TownshipApp {
 
   private renderPlayHubModal(): void {
     const era = getEra(this.state.eraIndex ?? 0);
+    const pts = Math.round((this.state.challengePoints ?? 0) * 100) / 100;
+    const bonusSoldiers = this.state.purchasedRunnerSoldiers ?? 0;
     this.modalEl.innerHTML = `
       <div class="ts-modal ts-modal-wide">
         <div class="modal-head">
@@ -1391,7 +1395,7 @@ export class TownshipApp {
             <img class="ui-ico-hub" src="./sprites/ui_match3.png" alt="Kostičky" />
             <strong>Kostičky</strong>
             <div class="muted">Level ${this.state.match3Level} • Série ${this.state.match3Streak ?? 0}</div>
-            <p>Tvarované desky, power-upy, boostery a drahokamy. Odměna: mince + T-Cash + eventové hvězdy.</p>
+            <p>Tvarované desky, koule vedle barev, boostery a body za efektivitu (4 / 3 / 2 / 1 / 0,25).</p>
             <button class="btn-primary" id="hub-go-m3">HRÁT</button>
           </div>
           <div class="play-hub-card">
@@ -1409,6 +1413,20 @@ export class TownshipApp {
             <button class="btn-primary" id="hub-go-farm">HRÁT</button>
           </div>
         </div>
+        <div class="hub-rewards-bar">
+          <div class="hub-rewards-head">
+            <strong>🏅 Pasivní body výzev: ${pts} 🏅</strong>
+            <span class="muted">Zakoupení vojáci na start: +${bonusSoldiers} ⚔️</span>
+          </div>
+          <div class="hub-rewards-grid">
+            ${CHALLENGE_REWARDS.map((r) => `
+              <button class="hub-reward-btn" data-reward="${r.id}" ${pts < r.costPoints ? 'disabled' : ''} title="${r.description}">
+                <span>${r.icon} ${r.name}</span>
+                <em>${r.costPoints} 🏅</em>
+              </button>
+            `).join('')}
+          </div>
+        </div>
       </div>
     `;
     this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
@@ -1423,6 +1441,12 @@ export class TownshipApp {
     this.modalEl.querySelector('#hub-go-farm')?.addEventListener('click', () => {
       audio.playPop();
       this.openModal({ type: 'farmland' });
+    });
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-reward]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.handleActionResult(redeemChallengeReward(this.state, btn.dataset.reward!), () => audio.playChime());
+        this.renderModal();
+      });
     });
   }
 

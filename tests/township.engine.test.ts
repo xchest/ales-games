@@ -22,6 +22,7 @@ import {
   fulfillOrder,
   getBarnUsed,
   getCurrentMayorQuest,
+  getMilitaryPower,
   getProducibleItems,
   harvestField,
   isTileOccupied,
@@ -30,6 +31,7 @@ import {
   recordFarmlandHarvest,
   recordMatch3Win,
   recordRunnerWin,
+  redeemChallengeReward,
   rerollTrainCrates,
   sendTrain,
   speedUpFactory,
@@ -274,4 +276,22 @@ test('12. Sprite manifest covers all BUILDINGS across all ERAS with existing PNG
       assert.equal(fs.existsSync(pngPath), true, `Missing sprite file ${pngPath} for ${defId}`);
     }
   }
+});
+
+test('13. Challenge points (including 0.25 overtime) and passive reward redemption boost Runner squad', () => {
+  const now = 13_000_000;
+  const state = createInitialTownshipState(now);
+  assert.equal(state.challengePoints, 0);
+  assert.equal(getMilitaryPower(state), 0);
+
+  // Overtime win gives 0.25 pts, fast win gives 4 pts
+  assert.equal(recordMatch3Win(state, now, 0.25).ok, true);
+  assert.equal(state.challengePoints, 0.25);
+  assert.equal(recordMatch3Win(state, now, 4).ok, true);
+  assert.equal(state.challengePoints, 4.25);
+
+  const redeem = redeemChallengeReward(state, 'runner_soldiers');
+  assert.equal(redeem.ok, true);
+  assert.equal(state.challengePoints, 0.25);
+  assert.equal(getMilitaryPower(state), 2);
 });

@@ -73,7 +73,7 @@ export function getPopulation(state: TownshipState): { current: number; cap: num
 }
 
 export function getMilitaryPower(state: TownshipState): number {
-  let power = 0;
+  let power = state.purchasedRunnerSoldiers ?? 0;
   for (const b of state.buildings) {
     const def = BUILDINGS[b.defId];
     if (def?.militaryPowerProvided) {
@@ -417,6 +417,8 @@ export function ensureTownshipDefaults(state: TownshipState, now = Date.now()): 
   if (typeof state.eraIndex !== 'number') state.eraIndex = 0;
   if (typeof state.monumentStage !== 'number') state.monumentStage = 0;
   if (typeof state.clovers !== 'number') state.clovers = 5;
+  if (typeof state.challengePoints !== 'number') state.challengePoints = 0;
+  if (typeof state.purchasedRunnerSoldiers !== 'number') state.purchasedRunnerSoldiers = 0;
   if (!state.factoryLevels) state.factoryLevels = {};
   if (!Array.isArray(state.completedQuests)) state.completedQuests = [];
   if (!state.stats) {
@@ -570,6 +572,8 @@ export function createInitialTownshipState(now = Date.now()): TownshipState {
     eraIndex: 0,
     monumentStage: 0,
     clovers: 5,
+    challengePoints: 0,
+    purchasedRunnerSoldiers: 0,
     factoryLevels: {},
     completedQuests: [],
     dailyKey: getDayKey(now),
@@ -1167,7 +1171,56 @@ export function refreshMarketEarly(state: TownshipState, now = Date.now(), rng =
   return { ok: true, rewardSummary: '🛒 Trh obnoven!' };
 }
 
-export function recordMatch3Win(state: TownshipState, now = Date.now()): ActionResult {
+export interface ChallengeRewardDef {
+  id: string;
+  name: string;
+  icon: string;
+  costPoints: number;
+  description: string;
+}
+
+export const CHALLENGE_REWARDS: ChallengeRewardDef[] = [
+  { id: 'runner_soldiers', name: '+2 Vojáci na start', icon: '⚔️', costPoints: 4, description: 'Trvalý bonus ke startovnímu oddílu v minihře Vojáci' },
+  { id: 'coins_pack', name: '+250 Mincí', icon: '🪙', costPoints: 2, description: 'Okamžitá zásoba mincí pro stavbu města' },
+  { id: 'tcash_pack', name: '+5 T-Cash', icon: '💵', costPoints: 3, description: 'Prémiové bankovky na sloty a zrychlení' },
+  { id: 'materials_pack', name: '+6 Stavební mat.', icon: '🧱', costPoints: 3, description: '2× sklo, 2× cihla, 2× betonová deska' },
+  { id: 'tools_pack', name: '+6 Nářadí stodoly', icon: '🔨', costPoints: 4, description: '2× hřebíky, 2× kladivo, 2× barva' },
+];
+
+export function redeemChallengeReward(state: TownshipState, rewardId: string): ActionResult {
+  ensureTownshipDefaults(state);
+  const def = CHALLENGE_REWARDS.find((r) => r.id === rewardId);
+  if (!def) return { ok: false, message: 'Neznámá odměna.' };
+  const pts = Math.round((state.challengePoints ?? 0) * 100) / 100;
+  if (pts < def.costPoints) {
+    return { ok: false, message: `Potřebuješ ${def.costPoints} 🏅 (máš ${pts}).` };
+  }
+  state.challengePoints = Math.round((pts - def.costPoints) * 100) / 100;
+  if (rewardId === 'runner_soldiers') {
+    state.purchasedRunnerSoldiers = (state.purchasedRunnerSoldiers ?? 0) + 2;
+    return { ok: true, rewardSummary: '⚔️ +2 trvalí vojáci do Runneru!' };
+  }
+  if (rewardId === 'coins_pack') {
+    state.coins += 250;
+    return { ok: true, rewardSummary: '🪙 +250 mincí!' };
+  }
+  if (rewardId === 'tcash_pack') {
+    state.tcash += 5;
+    return { ok: true, rewardSummary: '💵 +5 T-Cash!' };
+  }
+  if (rewardId === 'materials_pack') {
+    state.inventory.glass = (state.inventory.glass || 0) + 2;
+    state.inventory.brick = (state.inventory.brick || 0) + 2;
+    state.inventory.slab = (state.inventory.slab || 0) + 2;
+    return { ok: true, rewardSummary: '🧱 +2 sklo, +2 cihla, +2 deska!' };
+  }
+  state.inventory.nail = (state.inventory.nail || 0) + 2;
+  state.inventory.hammer = (state.inventory.hammer || 0) + 2;
+  state.inventory.paint = (state.inventory.paint || 0) + 2;
+  return { ok: true, rewardSummary: '🔨 +2 hřebíky, +2 kladivo, +2 barva!' };
+}
+
+export function recordMatch3Win(state: TownshipState, now = Date.now(), pointsEarned = 1): ActionResult {
   ensureTownshipDefaults(state, now);
   const lvl = state.match3Level;
   state.match3Streak = (state.match3Streak ?? 0) + 1;
@@ -1175,10 +1228,12 @@ export function recordMatch3Win(state: TownshipState, now = Date.now()): ActionR
   const rewardCoins = 45 + lvl * 15 + streakBonus;
   const rewardTcash = 2;
   const stars = 25 + (streakBonus > 0 ? 10 : 0);
+  const earnedPts = Math.max(0.25, Math.round(pointsEarned * 100) / 100);
 
   state.coins += rewardCoins;
   state.tcash += rewardTcash;
   state.clovers = (state.clovers ?? 0) + 1;
+  state.challengePoints = Math.round(((state.challengePoints ?? 0) + earnedPts) * 100) / 100;
   state.match3Level += 1;
   state.stats.match3Wins += 1;
   incrementDailyTask(state, 'match3', 1);
@@ -1188,7 +1243,7 @@ export function recordMatch3Win(state: TownshipState, now = Date.now()): ActionR
   return {
     ok: true,
     leveledUp,
-    rewardSummary: `🧩 Výhra Lvl ${lvl}! +${rewardCoins} 🪙 +${rewardTcash} 💵 +1 🍀 +${stars} ⭐`,
+    rewardSummary: `🧩 Výhra Lvl ${lvl}! +${earnedPts} 🏅 +${rewardCoins} 🪙 +${rewardTcash} 💵 +1 🍀 +${stars} ⭐`,
   };
 }
 
@@ -1210,6 +1265,7 @@ export function recordRunnerWin(state: TownshipState, now = Date.now(), rng = Ma
   state.coins += rewardCoins;
   state.tcash += rewardTcash;
   state.clovers = (state.clovers ?? 0) + 1;
+  state.challengePoints = Math.round(((state.challengePoints ?? 0) + 1) * 100) / 100;
   state.runnerStage += 1;
   state.stats.runnerWins += 1;
   incrementDailyTask(state, 'runner', 1);
@@ -1275,6 +1331,7 @@ export function recordFarmlandHarvest(state: TownshipState, collectedCount: numb
   const matId = TRAIN_MATERIAL_POOL[Math.floor(rng() * TRAIN_MATERIAL_POOL.length)];
   state.coins += coins;
   state.clovers = (state.clovers ?? 0) + 1;
+  state.challengePoints = Math.round(((state.challengePoints ?? 0) + 0.5) * 100) / 100;
   state.inventory[matId] = (state.inventory[matId] || 0) + 1;
   addEventStars(state, stars);
   const leveledUp = grantXp(state, 10 + Math.floor(count / 2));
