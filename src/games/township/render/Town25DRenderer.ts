@@ -112,7 +112,7 @@ export class Town25DRenderer {
   private preloadAssets(): void {
     for (const key of SPRITE_FILES) {
       const img = new Image();
-      img.src = `./sprites/${key}.png`;
+      img.src = `./sprites/${key}.png?v=2`;
       img.onload = () => {
         this.sprites.set(key, img);
       };
