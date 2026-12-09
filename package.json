@@ -7,10 +7,12 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
-    "test": "node --experimental-strip-types --test tests/township.engine.test.ts tests/cloudSync.test.ts"
+    "test": "node --experimental-strip-types --test tests/township.engine.test.ts tests/cloudSync.test.ts tests/towerDefense.test.ts",
+    "test:e2e": "node tests/e2e.headless.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
+    "playwright-core": "^1.65.2",
     "typescript": "^5.7.2",
     "vite": "^6.0.3"
   },

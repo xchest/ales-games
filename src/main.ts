@@ -45,9 +45,17 @@ function navigate(): void {
     activeTownship = null;
   }
 
-  if (hash === '#township' || hash === '#match3' || hash === '#runner' || hash === '#farmland') {
+  if (hash === '#township' || hash === '#match3' || hash === '#runner' || hash === '#farmland' || hash === '#defense') {
     const initialModal =
-      hash === '#match3' ? 'match3' : hash === '#runner' ? 'runner' : hash === '#farmland' ? 'farmland' : undefined;
+      hash === '#match3'
+        ? 'match3'
+        : hash === '#runner'
+        ? 'runner'
+        : hash === '#farmland'
+        ? 'farmland'
+        : hash === '#defense'
+        ? 'defense'
+        : undefined;
     activeTownship = new TownshipApp(
       appEl,
       () => {

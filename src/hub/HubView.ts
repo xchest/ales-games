@@ -4,7 +4,7 @@ import { getEra } from '../games/township/data/eras';
 import { TOWNSHIP_SAVE_KEY, TOWNSHIP_SAVE_VERSION } from '../games/township/state/engine';
 import type { TownshipState } from '../games/township/state/types';
 
-export type LaunchTarget = 'township' | 'match3' | 'runner' | 'farmland';
+export type LaunchTarget = 'township' | 'match3' | 'runner' | 'farmland' | 'defense';
 
 export interface HubOptions {
   canInstallPwa: boolean;
@@ -73,6 +73,7 @@ export function renderHubView(
           <button class="splash-quick-pill" data-go="township">🏘️ Město</button>
           <button class="splash-quick-pill" data-go="match3">🧩 Kostičky</button>
           <button class="splash-quick-pill" data-go="runner">⚔️ Vojáci</button>
+          <button class="splash-quick-pill" data-go="defense">🛡️ Obrana</button>
         </div>
       </footer>
     </div>

@@ -32,6 +32,7 @@ import { resolveBuildingSpriteKey } from '../data/spriteManifest';
 import { openFarmlandModal } from '../minigames/FarmlandModal';
 import { openGateRunnerModal } from '../minigames/GateRunnerModal';
 import { openMatch3Modal } from '../minigames/Match3Modal';
+import { openTowerDefenseModal } from '../minigames/TowerDefenseModal';
 import { Town25DRenderer } from '../render/Town25DRenderer';
 import {
   advanceEra,
@@ -103,6 +104,7 @@ type ActiveModal =
   | { type: 'match3' }
   | { type: 'runner' }
   | { type: 'farmland' }
+  | { type: 'defense' }
   | { type: 'era' }
   | { type: 'shop'; tab: 'farming' | 'factory' | 'town' | 'military' | 'special' | 'decor' }
   | { type: 'expansion'; zoneId: string }
@@ -137,7 +139,7 @@ export class TownshipApp {
   private modalEl!: HTMLElement;
   private toastEl!: HTMLElement;
 
-  constructor(root: HTMLElement, onBackToHub: () => void, initialModal?: 'match3' | 'runner' | 'farmland') {
+  constructor(root: HTMLElement, onBackToHub: () => void, initialModal?: 'match3' | 'runner' | 'farmland' | 'defense') {
     this.root = root;
     this.onBackToHub = onBackToHub;
     const loaded = loadLocalSave<TownshipState>(TOWNSHIP_SAVE_KEY, TOWNSHIP_SAVE_VERSION);
@@ -843,6 +845,18 @@ export class TownshipApp {
         },
         onClose: () => this.closeModal(),
       });
+    } else if (this.modal.type === 'defense') {
+      openTowerDefenseModal(this.modalEl, {
+        onWin: (rewards) => {
+          this.state.coins += rewards.coins;
+          this.state.challengePoints = Math.round(((this.state.challengePoints ?? 0) + rewards.challengePoints) * 100) / 100;
+          this.saveState();
+          this.renderHud();
+          this.showToast(`🛡️ Pokladnice ubráněna! +${rewards.coins} 🪙 • +${rewards.challengePoints} 🏅`);
+          audio.playLevelUp();
+        },
+        onClose: () => this.closeModal(),
+      });
     } else if (this.modal.type === 'era') {
       this.renderEraModal();
     } else if (this.modal.type === 'shop') {
@@ -1424,6 +1438,13 @@ export class TownshipApp {
             <p>Sbírej úrodu do batohu, nos ji do stodoly a vydělávej mince pro rozvoj města.</p>
             <button class="btn-primary" id="hub-go-farm">HRÁT</button>
           </div>
+          <div class="play-hub-card">
+            <div class="ui-ico-hub td-hub-ico">🛡️</div>
+            <strong>Obrana pokladnice</strong>
+            <div class="muted">Tower Defense • 4 vlny</div>
+            <p>Stavěj věže podél cesty a braň pokladnici před opicemi, které chtějí ukrást peníze!</p>
+            <button class="btn-primary" id="hub-go-td">HRÁT</button>
+          </div>
         </div>
         <div class="hub-rewards-bar">
           <div class="hub-rewards-head">
@@ -1453,6 +1474,10 @@ export class TownshipApp {
     this.modalEl.querySelector('#hub-go-farm')?.addEventListener('click', () => {
       audio.playPop();
       this.openModal({ type: 'farmland' });
+    });
+    this.modalEl.querySelector('#hub-go-td')?.addEventListener('click', () => {
+      audio.playPop();
+      this.openModal({ type: 'defense' });
     });
     this.modalEl.querySelectorAll<HTMLButtonElement>('[data-reward]').forEach((btn) => {
       btn.addEventListener('click', () => {

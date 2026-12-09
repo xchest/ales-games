@@ -1,0 +1,348 @@
+export type TowerKind = 'sling' | 'ice' | 'cannon';
+export type MonkeyKind = 'chimp' | 'runner' | 'gorilla';
+
+export interface TdPoint {
+  x: number;
+  y: number;
+}
+
+export interface TowerDef {
+  kind: TowerKind;
+  name: string;
+  icon: string;
+  cost: number;
+  range: number;
+  fireRate: number;
+  damage: number;
+  slowSec: number;
+  aoeRadius: number;
+}
+
+export const TOWER_DEFS: Record<TowerKind, TowerDef> = {
+  sling: {
+    kind: 'sling',
+    name: 'Prak',
+    icon: '🏹',
+    cost: 25,
+    range: 26,
+    fireRate: 0.55,
+    damage: 16,
+    slowSec: 0,
+    aoeRadius: 0,
+  },
+  ice: {
+    kind: 'ice',
+    name: 'Ledová',
+    icon: '❄️',
+    cost: 40,
+    range: 24,
+    fireRate: 0.85,
+    damage: 10,
+    slowSec: 2.2,
+    aoeRadius: 0,
+  },
+  cannon: {
+    kind: 'cannon',
+    name: 'Katapult',
+    icon: '💣',
+    cost: 60,
+    range: 28,
+    fireRate: 1.45,
+    damage: 34,
+    slowSec: 0,
+    aoeRadius: 13,
+  },
+};
+
+export const TD_PATH: TdPoint[] = [
+  { x: 6, y: 18 },
+  { x: 84, y: 18 },
+  { x: 84, y: 50 },
+  { x: 18, y: 50 },
+  { x: 18, y: 82 },
+  { x: 88, y: 82 },
+];
+
+export const TOWER_PADS: Array<{ id: number; x: number; y: number }> = [
+  { id: 0, x: 28, y: 34 },
+  { id: 1, x: 60, y: 34 },
+  { id: 2, x: 68, y: 65 },
+  { id: 3, x: 38, y: 65 },
+  { id: 4, x: 46, y: 10 },
+  { id: 5, x: 93, y: 34 },
+  { id: 6, x: 8, y: 66 },
+  { id: 7, x: 56, y: 90 },
+];
+
+export interface PlacedTower {
+  padId: number;
+  kind: TowerKind;
+  level: number;
+  cooldown: number;
+}
+
+export interface TdMonkey {
+  id: number;
+  kind: MonkeyKind;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  x: number;
+  y: number;
+  segIdx: number;
+  carryingGold: boolean;
+  slowTimer: number;
+  rewardGold: number;
+}
+
+export interface TdProjectile {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  kind: TowerKind;
+  ttl: number;
+}
+
+export interface TdPopup {
+  x: number;
+  y: number;
+  text: string;
+  ttl: number;
+}
+
+export interface TdState {
+  phase: 'playing' | 'won' | 'lost';
+  wave: number;
+  maxWaves: number;
+  gold: number;
+  vaultBags: number;
+  maxVaultBags: number;
+  towers: PlacedTower[];
+  monkeys: TdMonkey[];
+  projectiles: TdProjectile[];
+  popups: TdPopup[];
+  spawnQueue: MonkeyKind[];
+  spawnTimer: number;
+  wavePause: number;
+  nextId: number;
+  monkeysDefeated: number;
+  bagsSaved: number;
+}
+
+function buildWaveQueue(wave: number): MonkeyKind[] {
+  if (wave === 1) return ['chimp', 'chimp', 'chimp', 'runner', 'chimp'];
+  if (wave === 2) return ['chimp', 'runner', 'chimp', 'runner', 'chimp', 'gorilla'];
+  if (wave === 3) return ['runner', 'chimp', 'gorilla', 'runner', 'chimp', 'gorilla', 'runner'];
+  return ['gorilla', 'runner', 'chimp', 'gorilla', 'runner', 'gorilla', 'runner', 'gorilla'];
+}
+
+export function createTdState(): TdState {
+  return {
+    phase: 'playing',
+    wave: 1,
+    maxWaves: 4,
+    gold: 75,
+    vaultBags: 6,
+    maxVaultBags: 6,
+    towers: [],
+    monkeys: [],
+    projectiles: [],
+    popups: [],
+    spawnQueue: buildWaveQueue(1),
+    spawnTimer: 0.6,
+    wavePause: 0,
+    nextId: 1,
+    monkeysDefeated: 0,
+    bagsSaved: 0,
+  };
+}
+
+export function placeTower(state: TdState, padId: number, kind: TowerKind): boolean {
+  if (state.phase !== 'playing') return false;
+  if (padId < 0 || padId >= TOWER_PADS.length) return false;
+  if (state.towers.some((t) => t.padId === padId)) return false;
+  const def = TOWER_DEFS[kind];
+  if (state.gold < def.cost) return false;
+  state.gold -= def.cost;
+  state.towers.push({ padId, kind, level: 1, cooldown: 0 });
+  return true;
+}
+
+export function upgradeTower(state: TdState, padId: number): boolean {
+  if (state.phase !== 'playing') return false;
+  const tower = state.towers.find((t) => t.padId === padId);
+  if (!tower || tower.level >= 3) return false;
+  const upgCost = Math.round(TOWER_DEFS[tower.kind].cost * 0.85 * tower.level);
+  if (state.gold < upgCost) return false;
+  state.gold -= upgCost;
+  tower.level++;
+  return true;
+}
+
+function spawnMonkey(state: TdState, kind: MonkeyKind): void {
+  const start = TD_PATH[0];
+  const cfg =
+    kind === 'runner'
+      ? { hp: 34, speed: 24, reward: 10 }
+      : kind === 'gorilla'
+      ? { hp: 110, speed: 12, reward: 22 }
+      : { hp: 48, speed: 16, reward: 12 };
+  const waveMult = 1 + (state.wave - 1) * 0.22;
+  const hp = Math.round(cfg.hp * waveMult);
+  state.monkeys.push({
+    id: state.nextId++,
+    kind,
+    hp,
+    maxHp: hp,
+    speed: cfg.speed,
+    x: start.x,
+    y: start.y,
+    segIdx: 1,
+    carryingGold: false,
+    slowTimer: 0,
+    rewardGold: cfg.reward,
+  });
+}
+
+function damageMonkey(m: TdMonkey, dmg: number, slowSec: number): void {
+  m.hp -= dmg;
+  if (slowSec > 0) m.slowTimer = Math.max(m.slowTimer, slowSec);
+}
+
+export function tickTd(state: TdState, dt: number): void {
+  if (state.phase !== 'playing') return;
+  const clampedDt = Math.min(Math.max(dt, 0), 0.05);
+
+  state.projectiles = state.projectiles.filter((p) => {
+    p.ttl -= clampedDt;
+    return p.ttl > 0;
+  });
+  state.popups = state.popups.filter((p) => {
+    p.y -= clampedDt * 8;
+    p.ttl -= clampedDt;
+    return p.ttl > 0;
+  });
+
+  if (state.wavePause > 0) {
+    state.wavePause -= clampedDt;
+    if (state.wavePause <= 0) {
+      state.wave++;
+      state.spawnQueue = buildWaveQueue(state.wave);
+      state.spawnTimer = 0.4;
+    }
+  } else if (state.spawnQueue.length > 0) {
+    state.spawnTimer -= clampedDt;
+    if (state.spawnTimer <= 0) {
+      const next = state.spawnQueue.shift()!;
+      spawnMonkey(state, next);
+      state.spawnTimer = 0.95;
+    }
+  }
+
+  for (const t of state.towers) {
+    const pad = TOWER_PADS[t.padId];
+    const def = TOWER_DEFS[t.kind];
+    t.cooldown -= clampedDt;
+    if (t.cooldown > 0) continue;
+
+    const range = def.range + (t.level - 1) * 3;
+    const target = state.monkeys.find((m) => Math.hypot(m.x - pad.x, m.y - pad.y) <= range && m.hp > 0);
+    if (!target) continue;
+
+    t.cooldown = def.fireRate / (1 + (t.level - 1) * 0.18);
+    const dmg = Math.round(def.damage * (1 + (t.level - 1) * 0.45));
+    state.projectiles.push({ fromX: pad.x, fromY: pad.y, toX: target.x, toY: target.y, kind: t.kind, ttl: 0.18 });
+
+    if (def.aoeRadius > 0) {
+      for (const m of state.monkeys) {
+        if (Math.hypot(m.x - target.x, m.y - target.y) <= def.aoeRadius) {
+          damageMonkey(m, dmg, def.slowSec);
+        }
+      }
+    } else {
+      damageMonkey(target, dmg, def.slowSec);
+    }
+  }
+
+  const survivors: TdMonkey[] = [];
+  for (const m of state.monkeys) {
+    if (m.hp <= 0) {
+      state.monkeysDefeated++;
+      state.gold += m.rewardGold;
+      if (m.carryingGold) {
+        state.vaultBags = Math.min(state.maxVaultBags, state.vaultBags + 1);
+        state.bagsSaved++;
+        state.popups.push({ x: m.x, y: m.y, text: `+💰 +${m.rewardGold}🪙`, ttl: 0.9 });
+      } else {
+        state.popups.push({ x: m.x, y: m.y, text: `+${m.rewardGold}🪙`, ttl: 0.7 });
+      }
+      continue;
+    }
+
+    if (m.slowTimer > 0) m.slowTimer = Math.max(0, m.slowTimer - clampedDt);
+    const curSpeed = m.slowTimer > 0 ? m.speed * 0.5 : m.speed;
+    let remaining = curSpeed * clampedDt;
+    let escaped = false;
+
+    while (remaining > 0) {
+      const wp = TD_PATH[m.segIdx];
+      if (!wp) break;
+      const dx = wp.x - m.x;
+      const dy = wp.y - m.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= remaining) {
+        m.x = wp.x;
+        m.y = wp.y;
+        remaining -= dist;
+        if (!m.carryingGold) {
+          if (m.segIdx === TD_PATH.length - 1) {
+            if (state.vaultBags > 0) {
+              state.vaultBags--;
+              m.carryingGold = true;
+              m.segIdx = TD_PATH.length - 2;
+              state.popups.push({ x: m.x, y: m.y - 4, text: '🐒 Ukradla 💰!', ttl: 0.9 });
+            } else {
+              escaped = true;
+              break;
+            }
+          } else {
+            m.segIdx++;
+          }
+        } else {
+          if (m.segIdx === 0) {
+            escaped = true;
+            break;
+          }
+          m.segIdx--;
+        }
+      } else {
+        m.x += (dx / dist) * remaining;
+        m.y += (dy / dist) * remaining;
+        remaining = 0;
+      }
+    }
+
+    if (!escaped) survivors.push(m);
+  }
+  state.monkeys = survivors;
+
+  if (state.vaultBags <= 0 && !state.monkeys.some((m) => m.carryingGold)) {
+    state.phase = 'lost';
+    return;
+  }
+
+  if (state.spawnQueue.length === 0 && state.monkeys.length === 0 && state.wavePause <= 0) {
+    if (state.wave >= state.maxWaves) {
+      state.phase = state.vaultBags > 0 ? 'won' : 'lost';
+    } else {
+      state.wavePause = 1.6;
+    }
+  }
+}
+
+export function computeTdRewards(state: TdState): { coins: number; challengePoints: number } {
+  const coins = 80 + state.vaultBags * 35 + state.monkeysDefeated * 3;
+  const challengePoints = state.vaultBags >= 5 ? 3 : state.vaultBags >= 3 ? 2 : 1;
+  return { coins, challengePoints };
+}

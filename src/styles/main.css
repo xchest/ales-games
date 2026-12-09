@@ -2708,6 +2708,92 @@ body,
   }
 }
 
+/* Tower Defense (SUB-03) */
+.td-modal {
+  background: var(--ct-garden-bg) !important;
+  gap: 8px;
+}
+
+.td-modal .modal-head {
+  background: linear-gradient(180deg, rgba(120, 53, 15, 0.88), rgba(69, 26, 3, 0.92));
+  border-bottom: 2px solid rgba(254, 243, 199, 0.25);
+  border-radius: 14px;
+  padding: 8px 14px;
+}
+
+.td-hud {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.td-stat {
+  background: linear-gradient(180deg, var(--ct-cream-1), var(--ct-cream-2));
+  color: var(--ct-ink);
+  border: 2px solid var(--ct-wood-1);
+  border-radius: 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.td-canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.td-canvas {
+  width: min(100cqi, 100cqb, 620px);
+  height: min(100cqi, 100cqb, 620px);
+  border-radius: 18px;
+  border: 6px solid var(--ct-wood-1);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+  cursor: pointer;
+}
+
+.td-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.td-build-btn {
+  flex: 1;
+  max-width: 150px;
+}
+
+.td-bar-info {
+  background: rgba(254, 243, 199, 0.94);
+  color: var(--ct-ink);
+  border: 2px solid var(--ct-wood-1);
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.td-hub-ico {
+  font-size: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+
 
 
 
