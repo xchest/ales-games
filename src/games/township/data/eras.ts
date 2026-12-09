@@ -28,6 +28,10 @@ export interface EraDef {
     helipad?: string;
     station?: string;
     train?: string;
+    cowshed?: string;
+    ship?: string;
+    soldier?: string;
+    enemy?: string;
   };
 }
 
@@ -60,6 +64,10 @@ export const ERAS: EraDef[] = [
       helipad: 'africa_courier',
       station: 'africa_caravan_post',
       train: 'africa_caravan',
+      cowshed: 'africa_corral',
+      ship: 'africa_canoe',
+      soldier: 'africa_hunter',
+      enemy: 'africa_beast',
     },
   },
   {
@@ -88,6 +96,10 @@ export const ERAS: EraDef[] = [
       helipad: 'africa_courier',
       station: 'africa_caravan_post',
       train: 'africa_caravan',
+      cowshed: 'africa_corral',
+      ship: 'africa_canoe',
+      soldier: 'africa_hunter',
+      enemy: 'africa_beast',
     },
   },
   {
@@ -115,6 +127,10 @@ export const ERAS: EraDef[] = [
       helipad: 'africa_courier',
       station: 'africa_caravan_post',
       train: 'africa_caravan',
+      cowshed: 'africa_corral',
+      ship: 'africa_canoe',
+      soldier: 'africa_hunter',
+      enemy: 'africa_beast',
     },
   },
   {

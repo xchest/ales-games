@@ -59,6 +59,8 @@ const SPRITE_FILES = [
   'africa_courier',
   'africa_caravan_post',
   'africa_caravan',
+  'africa_corral',
+  'africa_canoe',
   'meso_ziggurat',
   'meso_house',
 ] as const;
@@ -469,8 +471,8 @@ export class Town25DRenderer {
     this.drawRoadNetwork(ctx, roads, era.roadStyle);
     this.drawRoadCars(ctx, roads, t, era.roadStyle);
 
-    // 5. Pier & Illustrated Cargo Ship
-    this.drawPierAndShip(ctx, state, t, nowMs);
+    // 5. Pier & Illustrated Cargo Ship / Canoe
+    this.drawPierAndShip(ctx, state, t, nowMs, era);
 
     // 6. Collect renderables (station, train, buildings, forest trees) sorted back-to-front
     // and defer signs/badges to overlays so they are never hidden behind trees or buildings
@@ -1010,7 +1012,7 @@ export class Town25DRenderer {
     }
   }
 
-  private drawPierAndShip(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, nowMs: number): void {
+  private drawPierAndShip(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, nowMs: number, era: EraDef): void {
     // Isometric wooden pier on pilings extending into water at (25.4..26.8, 16)
     const pShore = this.gridToWorld(25.4, 16);
     const pTip = this.gridToWorld(26.8, 16);
@@ -1059,7 +1061,8 @@ export class Town25DRenderer {
     ctx.fill();
     ctx.restore();
 
-    const shipImg = this.sprites.get('ship');
+    const shipKey = era.spriteOverrides?.ship ?? 'ship';
+    const shipImg = this.sprites.get(shipKey);
     if (shipImg) {
       const w = 135;
       const h = (shipImg.height / shipImg.width) * w;
@@ -1236,7 +1239,7 @@ export class Town25DRenderer {
       return era.spriteOverrides?.feed_mill ?? 'feed_mill';
     }
     if (defId === 'cowshed' || defId === 'chicken_coop' || defId === 'sheep_farm' || defId === 'apiary') {
-      return 'cowshed';
+      return era.spriteOverrides?.cowshed ?? 'cowshed';
     }
     if (defId === 'cottage') return era.spriteOverrides?.cottage ?? 'cottage';
     if (defId === 'house' || defId === 'villa' || defId === 'apartment' || defId === 'cafe' || defId === 'school' || defId === 'cinema' || defId === 'hospital') {

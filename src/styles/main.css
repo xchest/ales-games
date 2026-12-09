@@ -1830,6 +1830,41 @@ body,
   }
 }
 
+/* Flying Reward Pill (Game Juice) */
+.reward-fly {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(15, 23, 42, 0.92);
+  color: #fde047;
+  border: 1.5px solid rgba(234, 179, 8, 0.65);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  pointer-events: none;
+  z-index: 40;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  animation: reward-fly-up 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes reward-fly-up {
+  0% {
+    transform: translate(-50%, 0) scale(0.75);
+    opacity: 0;
+  }
+  20% {
+    transform: translate(-50%, -18px) scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -135px) scale(0.9);
+    opacity: 0;
+  }
+}
+
 
 
 

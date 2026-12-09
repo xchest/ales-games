@@ -381,11 +381,23 @@ export class TownshipApp {
     if (res.leveledUp) {
       audio.playLevelUp();
       this.showToast(`🎉 Nová úroveň ${res.leveledUp}! +${25 * res.leveledUp} 🪙 +3 💵`);
+      this.spawnRewardFly(`⭐ Level ${res.leveledUp}!`);
     } else if (res.rewardSummary) {
       this.showToast(res.rewardSummary);
+      this.spawnRewardFly(res.rewardSummary);
     }
     this.saveState();
     this.renderHud();
+  }
+
+  private spawnRewardFly(label: string): void {
+    const shell = this.root.querySelector('.ts-shell');
+    if (!shell) return;
+    const el = document.createElement('div');
+    el.className = 'reward-fly';
+    el.textContent = label;
+    shell.appendChild(el);
+    window.setTimeout(() => el.remove(), 950);
   }
 
   private handleTileDrag(x: number, y: number): void {
@@ -770,6 +782,8 @@ export class TownshipApp {
         eraName: era.name,
         unitName: era.unitName,
         enemyName: era.enemyName,
+        soldierSprite: era.spriteOverrides?.soldier,
+        enemySprite: era.spriteOverrides?.enemy,
         onWin: (bonusCoins) => {
           const res = recordRunnerWin(this.state);
           if (res.ok && bonusCoins > 0) {
@@ -1339,7 +1353,7 @@ export class TownshipApp {
       return era.spriteOverrides?.feed_mill ?? 'feed_mill';
     }
     if (defId === 'cowshed' || defId === 'chicken_coop' || defId === 'sheep_farm' || defId === 'apiary') {
-      return 'cowshed';
+      return era.spriteOverrides?.cowshed ?? 'cowshed';
     }
     if (defId === 'cottage') return era.spriteOverrides?.cottage ?? 'cottage';
     if (defId === 'house' || defId === 'villa' || defId === 'apartment' || defId === 'cafe' || defId === 'school' || defId === 'cinema' || defId === 'hospital') {

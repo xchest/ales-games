@@ -82,6 +82,8 @@ export interface RunnerOptions {
   eraName: string;
   unitName: string;
   enemyName: string;
+  soldierSprite?: string;
+  enemySprite?: string;
   onWin: (bonusCoins: number) => void;
   onClose: () => void;
 }
@@ -145,8 +147,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     im.src = src;
     return im;
   };
-  const soldierImg = loadImg('./sprites/soldier_blue.png');
-  const enemyImg = loadImg('./sprites/enemy_red.png');
+  const soldierImg = loadImg(`./sprites/${opts.soldierSprite ?? 'soldier_blue'}.png`);
+  const enemyImg = loadImg(`./sprites/${opts.enemySprite ?? 'enemy_red'}.png`);
   const bossImg = loadImg('./sprites/boss_red.png');
   const treeImg = loadImg('./sprites/africa_baobab.png');
   const crateImg = loadImg('./sprites/m3_crate.png');

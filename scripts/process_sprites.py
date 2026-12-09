@@ -37,6 +37,10 @@ OBJECTS = [
     "africa_courier",
     "africa_caravan_post",
     "africa_caravan",
+    "africa_corral",
+    "africa_canoe",
+    "africa_hunter",
+    "africa_beast",
 ]
 
 
