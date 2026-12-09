@@ -59,11 +59,11 @@ export interface Match3Options {
 
 export function openMatch3Modal(container: HTMLElement, opts: Match3Options): void {
   let currentLevel = opts.level;
-  let SIZE = currentLevel <= 2 ? 6 : currentLevel <= 5 ? 7 : 8;
-  const numColors = opts.level >= 4 ? 6 : 5;
-  const maxMoves = Math.max(18, 26 - Math.floor(opts.level / 3));
-  const goalTypeA = opts.level % numColors;
-  const goalTypeB = (opts.level + 2) % numColors;
+  let SIZE = currentLevel <= 1 ? 7 : 8;
+  let numColors = currentLevel <= 3 ? 4 : 5;
+  const maxMoves = Math.max(18, 26 - Math.floor(currentLevel / 3));
+  let goalTypeA = currentLevel % numColors;
+  let goalTypeB = (currentLevel + 2) % numColors;
   const goalNeedA = 12 + opts.level * 4;
   const goalNeedB = 10 + opts.level * 3;
   const crateTarget = opts.level >= 2 ? Math.min(8, 2 + opts.level) : 0;
@@ -94,6 +94,9 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
   let clearingKeys = new Set<string>();
   let dropKeys = new Set<string>();
+  let hintKeys = new Set<string>();
+  let hintTimer: number | null = null;
+  let reshuffleBanner = '';
   let vfxHtml = '';
   let boardShake = false;
 
@@ -106,7 +109,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       return (r === 0 || r === SIZE - 1) && (c === 0 || c === SIZE - 1);
     }
     if (pattern === 1) {
-      return (r === 3 || r === 4) && (c === 3 || c === 4);
+      if (SIZE >= 8) return (r === 3 || r === 4) && (c === 3 || c === 4);
+      return (r === 3 && (c === 0 || c === SIZE - 1));
     }
     if (pattern === 2) {
       return (r === 3 || r === 4) && (c === 0 || c === SIZE - 1);
@@ -127,7 +131,10 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   }
 
   function initBoard(): void {
-    SIZE = currentLevel <= 2 ? 6 : currentLevel <= 5 ? 7 : 8;
+    SIZE = currentLevel <= 1 ? 7 : 8;
+    numColors = currentLevel <= 3 ? 4 : 5;
+    goalTypeA = currentLevel % numColors;
+    goalTypeB = (currentLevel + 2) % numColors;
     movesLeft = maxMoves;
     movesUsed = 0;
     collectedA = 0;
@@ -287,6 +294,151 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       const cell = grid[pick.r][pick.c]!;
       cell.special = startBooster;
     }
+    ensurePlayableBoard(false);
+  }
+
+  function findValidMoves(): Array<{ r1: number; c1: number; r2: number; c2: number }> {
+    const valid: Array<{ r1: number; c1: number; r2: number; c2: number }> = [];
+    const checkPair = (r1: number, c1: number, r2: number, c2: number): void => {
+      const a = grid[r1]?.[c1];
+      const b = grid[r2]?.[c2];
+      if (!a || !b || a.blocked || b.blocked || a.kind < 0 || b.kind < 0 || a.chained || b.chained) return;
+      if (a.special === 'rainbow' || b.special === 'rainbow' || (a.special !== 'none' && b.special !== 'none')) {
+        valid.push({ r1, c1, r2, c2 });
+        return;
+      }
+      if (a.kind === b.kind) return;
+      grid[r1][c1] = b;
+      grid[r2][c2] = a;
+      const hasMatch = findMatches().cells.size > 0;
+      grid[r1][c1] = a;
+      grid[r2][c2] = b;
+      if (hasMatch) valid.push({ r1, c1, r2, c2 });
+    };
+
+    for (let r = 0; r < SIZE; r++) {
+      for (let c = 0; c < SIZE; c++) {
+        if (c + 1 < SIZE) checkPair(r, c, r, c + 1);
+        if (r + 1 < SIZE) checkPair(r, c, r + 1, c);
+      }
+    }
+    return valid;
+  }
+
+  function hasStandaloneSpecial(): boolean {
+    for (let r = 0; r < SIZE; r++) {
+      for (let c = 0; c < SIZE; c++) {
+        const cell = grid[r]?.[c];
+        if (cell && !cell.blocked && !cell.chained && cell.kind >= 0 && cell.special !== 'none') return true;
+      }
+    }
+    return false;
+  }
+
+  function autoReshuffleBoard(showNotice = true): boolean {
+    const positions: Array<{ r: number; c: number }> = [];
+    const gems: Cell[] = [];
+    for (let r = 0; r < SIZE; r++) {
+      for (let c = 0; c < SIZE; c++) {
+        const cur = grid[r]?.[c];
+        if (cur && !cur.blocked && !cur.chained && cur.kind >= 0 && cur.special === 'none') {
+          positions.push({ r, c });
+          gems.push(cur);
+        }
+      }
+    }
+    if (positions.length < 4) return false;
+
+    let ok = false;
+    for (let attempt = 0; attempt < 25; attempt++) {
+      for (let i = gems.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [gems[i], gems[j]] = [gems[j], gems[i]];
+      }
+      positions.forEach((pos, idx) => {
+        grid[pos.r][pos.c] = gems[idx];
+      });
+      if (findMatches().cells.size === 0 && findValidMoves().length > 0) {
+        ok = true;
+        break;
+      }
+    }
+
+    // Deterministic fallback: force a 1-swap match if random shuffles had none
+    if (!ok) {
+      for (let r = 0; r < SIZE - 1 && !ok; r++) {
+        for (let c = 0; c < SIZE - 2 && !ok; c++) {
+          const p0 = grid[r]?.[c];
+          const p1 = grid[r]?.[c + 1];
+          const p2 = grid[r + 1]?.[c + 2];
+          const pSwap = grid[r]?.[c + 2];
+          if (
+            p0 &&
+            p1 &&
+            p2 &&
+            pSwap &&
+            !p0.blocked &&
+            !p1.blocked &&
+            !p2.blocked &&
+            !pSwap.blocked &&
+            !p0.chained &&
+            !p1.chained &&
+            !p2.chained &&
+            !pSwap.chained &&
+            p0.kind >= 0 &&
+            p1.kind >= 0 &&
+            p2.kind >= 0 &&
+            pSwap.kind >= 0
+          ) {
+            const k = p0.kind;
+            p1.kind = k;
+            p2.kind = k;
+            if (pSwap.kind === k) pSwap.kind = (k + 1) % numColors;
+            ok = findValidMoves().length > 0;
+          }
+        }
+      }
+    }
+
+    if (showNotice) {
+      reshuffleBanner = '🔀 Žádný tah — přeskupuji kostičky!';
+      audio.playChime();
+      window.setTimeout(() => {
+        reshuffleBanner = '';
+        const banner = container.querySelector('.m3-reshuffle-banner');
+        banner?.remove();
+      }, 1400);
+    }
+    return ok;
+  }
+
+  function ensurePlayableBoard(showNotice = true): void {
+    if (findValidMoves().length === 0 && !hasStandaloneSpecial()) {
+      autoReshuffleBoard(showNotice);
+    }
+  }
+
+  function clearHintTimer(): void {
+    if (hintTimer !== null) {
+      window.clearTimeout(hintTimer);
+      hintTimer = null;
+    }
+    hintKeys.clear();
+  }
+
+  function resetHintTimer(): void {
+    clearHintTimer();
+    if (phase !== 'playing' || busy) return;
+    hintTimer = window.setTimeout(() => {
+      if (phase !== 'playing' || busy) return;
+      const mv = findValidMoves()[0];
+      if (!mv) return;
+      hintKeys.add(`${mv.r1},${mv.c1}`);
+      hintKeys.add(`${mv.r2},${mv.c2}`);
+      const b = container.querySelector('#m3-board');
+      b?.querySelector(`.m3-cell[data-r="${mv.r1}"][data-c="${mv.c1}"]`)?.classList.add('m3-hint');
+      b?.querySelector(`.m3-cell[data-r="${mv.r2}"][data-c="${mv.c2}"]`)?.classList.add('m3-hint');
+    }, 4500);
   }
 
   function getMostFrequentColors(count: number, excludeKind?: number): number[] {
@@ -803,6 +955,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     }
 
     dropKeys.clear();
+    ensurePlayableBoard(true);
     busy = false;
     checkEndState();
     render();
@@ -987,24 +1140,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   function shuffleBoard(): void {
     if (busy || phase !== 'playing' || boosters.shuffle <= 0) return;
     boosters.shuffle--;
-    const positions: Array<{ r: number; c: number }> = [];
-    const gems: Cell[] = [];
-    for (let r = 0; r < SIZE; r++) {
-      for (let c = 0; c < SIZE; c++) {
-        const cur = grid[r][c];
-        if (cur && !cur.blocked && cur.kind >= 0) {
-          positions.push({ r, c });
-          gems.push(cur);
-        }
-      }
-    }
-    for (let i = gems.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [gems[i], gems[j]] = [gems[j], gems[i]];
-    }
-    positions.forEach((pos, idx) => {
-      grid[pos.r][pos.c] = gems[idx];
-    });
+    autoReshuffleBoard(false);
     audio.playChime();
     render();
   }
@@ -1092,6 +1228,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
           </div>
 
           <div class="m3-board-wrap">
+            ${reshuffleBanner ? `<div class="m3-reshuffle-banner">${reshuffleBanner}</div>` : ''}
             <div class="m3-wood-frame">
               <div class="m3-vfx-layer">${vfxHtml}</div>
               <div class="m3-board ${boardShake ? 'm3-shake' : ''}" id="m3-board" style="--m3-cols:${SIZE}">
@@ -1104,14 +1241,16 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                         const isSel = selected && selected.r === r && selected.c === c;
                         const isClr = clearingKeys.has(key);
                         const isDrop = dropKeys.has(key);
+                        const isHint = hintKeys.has(key);
+                        const slotParity = (r + c) % 2 === 0 ? 'm3-slot-a' : 'm3-slot-b';
                         const hasCarpet = carpetGrid[r]?.[c] ? 'm3-carpet' : '';
                         if (cell.kind === -1) {
                           const hpClass = (cell.crateHp ?? 1) > 1 ? 'crate-2' : '';
-                          return `<button class="m3-cell crate ${hpClass} ${hasCarpet} ${isSel ? 'sel' : ''} ${isClr ? 'm3-clearing' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" draggable="false" />${(cell.crateHp ?? 1) > 1 ? '<em class="m3-sp">2</em>' : ''}</button>`;
+                          return `<button class="m3-cell ${slotParity} crate ${hpClass} ${hasCarpet} ${isSel ? 'sel' : ''} ${isClr ? 'm3-clearing' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" draggable="false" />${(cell.crateHp ?? 1) > 1 ? '<em class="m3-sp">2</em>' : ''}</button>`;
                         }
                         if (cell.kind === -3) {
                           const orbVis = TILE_VISUALS[cell.orbColor ?? 0];
-                          return `<button class="m3-cell m3-orb ${hasCarpet} ${isClr ? 'm3-clearing' : ''}" style="background:${orbVis.bg}" data-r="${r}" data-c="${c}" title="Spáruj stejnou barvu vedle koule">${orbVis.svg}<span class="m3-orb-ring"></span></button>`;
+                          return `<button class="m3-cell ${slotParity} m3-orb ${hasCarpet} ${isClr ? 'm3-clearing' : ''}" style="background:${orbVis.bg}" data-r="${r}" data-c="${c}" title="Spáruj stejnou barvu vedle koule">${orbVis.svg}<span class="m3-orb-ring"></span></button>`;
                         }
                         const vis = TILE_VISUALS[cell.kind];
                         const isRainbow = cell.special === 'rainbow';
@@ -1128,7 +1267,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                             ? '🚁'
                             : '';
                         return `
-                          <button class="m3-cell ${hasCarpet} ${iceClass} ${chainClass} ${isSel ? 'sel' : ''} ${cell.special !== 'none' ? 'special' : ''} ${isRainbow ? 'rainbow' : ''} ${isClr ? 'm3-clearing' : ''} ${isDrop ? 'm3-drop' : ''}" style="background:${isRainbow ? 'linear-gradient(135deg,#f43f5e,#f59e0b,#22c55e,#38bdf8,#a855f7)' : vis.bg}" data-r="${r}" data-c="${c}">
+                          <button class="m3-cell ${slotParity} ${hasCarpet} ${iceClass} ${chainClass} ${isSel ? 'sel' : ''} ${isHint ? 'm3-hint' : ''} ${cell.special !== 'none' ? 'special' : ''} ${isRainbow ? 'rainbow' : ''} ${isClr ? 'm3-clearing' : ''} ${isDrop ? 'm3-drop' : ''}" style="background:${isRainbow ? 'linear-gradient(135deg,#f43f5e,#f59e0b,#22c55e,#38bdf8,#a855f7)' : vis.bg}" data-r="${r}" data-c="${c}">
                             ${isRainbow ? '<span class="m3-rainbow-core">🪩</span>' : vis.svg}
                             ${spBadge && !isRainbow ? `<em class="m3-sp">${spBadge}</em>` : ''}
                             ${cell.chained ? '<em class="m3-chain-badge">⛓️</em>' : ''}
@@ -1180,8 +1319,15 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       </div>
     `;
 
-    container.querySelector('#m3-close')?.addEventListener('click', opts.onClose);
-    container.querySelector('#m3-done')?.addEventListener('click', opts.onClose);
+    container.querySelector('#m3-close')?.addEventListener('click', () => {
+      clearHintTimer();
+      opts.onClose();
+    });
+    container.querySelector('#m3-done')?.addEventListener('click', () => {
+      clearHintTimer();
+      opts.onClose();
+    });
+    resetHintTimer();
 
     container.querySelector('#m3-next')?.addEventListener('click', () => {
       currentLevel++;
