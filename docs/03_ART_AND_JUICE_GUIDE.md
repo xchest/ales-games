@@ -33,3 +33,13 @@ Tento dokument definuje pevná pravidla grafiky, měřítek a efektů, aby hra p
    - *Fáze B (pád):* nové kostky plynule sjíždějí shora s měkkým dopadem.
 3. **Živá mapa:** plynule kráčející obyvatelé po stezkách, houpající se loď/kánoe na řece, vlnky kolem kůlů mostu a mola, rákosí ve větru, stíny mraků a hejno ptáků.
 4. **Mobilní čitelnost (iPhone):** max 80 % plochy zabírá mapa; horní lišta v 1 řádku, pod ní interaktivní tracker cíle, méně časté nástroje uklizené do Menu `☰`.
+
+
+---
+
+## Zákon čitelnosti prvků a efektů (Visible & Expressive Feedback Law)
+
+1. **Celobuněčné 3D ikony:** Power-upy se renderují jako samostatné celobuněčné SVG ilustrace (rotující vrtule dronu, směrová raketa se šipkami, svazek dynamitu se zápalnou šňůrou, fasetová discokoule), nikoliv jako drobný badge v rohu.
+2. **Výrazné VFX:** Paprsky raket (`34px` šířka/výška), rázové vlny (`96px` expanze `4.6×`), paprsek a zaměřovač dronu (`🎯` + `🚁` na cíli) a plovoucí popisky (`24px`) běží `520–620 ms`, aby byl každý efekt zřetelně vidět.
+3. **Nápověda a srozumitelnost:** Každý nově vytvořený prvek má pop-in animaci + banner vysvětlující jeho vznik; vybraný prvek zobrazí srozumitelný tip přímo u desky.
+4. **Čistá hrací deska:** Bez umělých děr uprostřed hracího pole.

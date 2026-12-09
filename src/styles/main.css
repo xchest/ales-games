@@ -1867,22 +1867,22 @@ body,
 }
 
 .m3-rainbow-beam {
-  stroke-width: 14;
+  stroke-width: 22;
   stroke-linecap: round;
   stroke-dasharray: 1200;
   stroke-dashoffset: 1200;
-  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.9));
-  animation: m3-beam-shoot 0.32s ease-out forwards;
+  filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.95));
+  animation: m3-beam-shoot 0.58s ease-out forwards;
 }
 
 .m3-drone-beam {
   stroke: #fbbf24;
-  stroke-width: 14;
+  stroke-width: 22;
   stroke-linecap: round;
-  stroke-dasharray: 24 14;
-  stroke-dashoffset: 160;
-  filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.95));
-  animation: m3-beam-shoot 0.28s ease-out forwards;
+  stroke-dasharray: 28 14;
+  stroke-dashoffset: 180;
+  filter: drop-shadow(0 0 14px rgba(251, 191, 36, 0.98));
+  animation: m3-beam-shoot 0.54s ease-out forwards;
 }
 
 @keyframes m3-beam-shoot {
@@ -1895,45 +1895,67 @@ body,
   position: absolute;
   left: 0;
   right: 0;
-  height: 14px;
+  height: 34px;
   transform: translateY(-50%);
-  background: linear-gradient(90deg, rgba(251, 191, 36, 0.15), #ffffff, rgba(251, 191, 36, 0.15));
-  box-shadow: 0 0 16px #f59e0b;
-  animation: m3-flash-fade 0.24s ease-out forwards;
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.25), #ffffff 25%, #fef08a 50%, #ffffff 75%, rgba(251, 191, 36, 0.25));
+  box-shadow: 0 0 26px #f59e0b, 0 0 12px #ffffff;
+  border-radius: 999px;
+  animation: m3-flash-fade 0.52s ease-out forwards;
 }
 
 .m3-beam-v {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 14px;
+  width: 34px;
   transform: translateX(-50%);
-  background: linear-gradient(180deg, rgba(251, 191, 36, 0.15), #ffffff, rgba(251, 191, 36, 0.15));
-  box-shadow: 0 0 16px #f59e0b;
-  animation: m3-flash-fade 0.24s ease-out forwards;
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.25), #ffffff 25%, #fef08a 50%, #ffffff 75%, rgba(251, 191, 36, 0.25));
+  box-shadow: 0 0 26px #f59e0b, 0 0 12px #ffffff;
+  border-radius: 999px;
+  animation: m3-flash-fade 0.52s ease-out forwards;
 }
 
 .m3-shockwave {
   position: absolute;
-  width: 44px;
-  height: 44px;
+  width: 96px;
+  height: 96px;
   border-radius: 50%;
-  border: 5px solid #fb923c;
-  background: radial-gradient(circle, rgba(254, 240, 138, 0.8), rgba(239, 68, 68, 0));
-  transform: translate(-50%, -50%) scale(0.4);
-  animation: m3-shock-expand 0.26s ease-out forwards;
+  border: 8px solid #fb923c;
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.9), rgba(239, 68, 68, 0));
+  box-shadow: 0 0 28px rgba(249, 115, 22, 0.85);
+  transform: translate(-50%, -50%) scale(0.45);
+  animation: m3-shock-expand 0.54s ease-out forwards;
 }
 
 @keyframes m3-shock-expand {
   to {
-    transform: translate(-50%, -50%) scale(3.4);
+    transform: translate(-50%, -50%) scale(4.6);
     opacity: 0;
   }
 }
 
 @keyframes m3-flash-fade {
   0% { opacity: 1; }
+  70% { opacity: 0.92; }
   100% { opacity: 0; }
+}
+
+.m3-drone-target {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 34px;
+  z-index: 18;
+  filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.95));
+  animation: m3-hint-pulse 0.26s ease-in-out infinite alternate;
+}
+
+.m3-drone-fly {
+  position: absolute;
+  transform: translate(-50%, -85%);
+  font-size: 32px;
+  z-index: 19;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.7));
+  animation: m3-pop-up 0.52s ease-out forwards;
 }
 
 .m3-float-pop {
@@ -1941,10 +1963,12 @@ body,
   transform: translate(-50%, -50%);
   color: #fef08a;
   font-weight: 900;
-  font-size: 16px;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), 0 0 10px rgba(234, 179, 8, 0.8);
+  font-size: 24px;
+  -webkit-text-stroke: 1px #451a03;
+  text-shadow: 0 3px 8px rgba(0, 0, 0, 0.95), 0 0 16px rgba(234, 179, 8, 0.95);
   white-space: nowrap;
-  animation: m3-pop-up 0.34s ease-out forwards;
+  z-index: 22;
+  animation: m3-pop-up 0.56s ease-out forwards;
 }
 
 @keyframes m3-pop-up {
@@ -1955,14 +1979,91 @@ body,
 
 .m3-cell.m3-clearing {
   z-index: 6;
-  animation: m3-tile-pop 0.24s ease-in-out forwards;
-  box-shadow: 0 0 14px #fde047, inset 0 0 8px #ffffff;
+  animation: m3-tile-pop 0.32s ease-in-out forwards;
+  box-shadow: 0 0 18px #fde047, inset 0 0 10px #ffffff;
 }
 
 @keyframes m3-tile-pop {
   0% { transform: scale(1); filter: brightness(1.3); }
-  45% { transform: scale(1.18); filter: brightness(1.9); }
+  45% { transform: scale(1.22); filter: brightness(2.0); }
   100% { transform: scale(0.3); opacity: 0.25; }
+}
+
+.m3-special-tile {
+  border: 2px solid #fef08a !important;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.75), inset 0 2px 6px rgba(255, 255, 255, 0.45) !important;
+  animation: m3-special-breathe 1.8s ease-in-out infinite alternate;
+}
+
+.m3-sp-svg {
+  width: 84% !important;
+  height: 84% !important;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+}
+
+.m3-rotor {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: m3-rotor-spin 1.1s linear infinite;
+}
+
+@keyframes m3-rotor-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes m3-special-breathe {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.16); }
+}
+
+.m3-spawn-pop {
+  animation: m3-spawn-burst 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+}
+
+@keyframes m3-spawn-burst {
+  0% { transform: scale(0.35); filter: brightness(2); }
+  65% { transform: scale(1.18); filter: brightness(1.3); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+
+.m3-info-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 2px solid #fef08a;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.m3-tip-bar {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  background: rgba(15, 23, 42, 0.92);
+  color: #fef3c7;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #fbbf24;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+  max-width: 94%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }
 
 .m3-cell.m3-drop {

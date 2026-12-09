@@ -37,6 +37,37 @@ type SpecialKind = 'none' | 'rocket_h' | 'rocket_v' | 'bomb' | 'helicopter' | 'r
 type StartBooster = 'rocket_h' | 'bomb' | 'helicopter' | 'rainbow';
 type ActiveTool = 'hammer' | 'row' | 'col' | null;
 
+const SPECIAL_VISUALS: Record<Exclude<SpecialKind, 'none'>, { bg: string; svg: string }> = {
+  rocket_h: {
+    bg: 'linear-gradient(145deg, #1e3a8a 0%, #0f172a 100%)',
+    svg: `<svg viewBox="0 0 40 40" class="m3-svg m3-sp-svg"><defs><linearGradient id="rh" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#f87171"/><stop offset="50%" stop-color="#f8fafc"/><stop offset="100%" stop-color="#ef4444"/></linearGradient></defs><polygon points="3,20 11,13 11,17 29,17 29,13 37,20 29,27 29,23 11,23 11,27" fill="url(#rh)" stroke="#fef08a" stroke-width="1.8" stroke-linejoin="round"/><rect x="14" y="15" width="12" height="10" rx="3" fill="#dc2626" stroke="#ffffff" stroke-width="1.4"/><polygon points="5,20 10,16 10,24" fill="#fef08a"/><polygon points="35,20 30,16 30,24" fill="#fef08a"/></svg>`,
+  },
+  rocket_v: {
+    bg: 'linear-gradient(145deg, #1e3a8a 0%, #0f172a 100%)',
+    svg: `<svg viewBox="0 0 40 40" class="m3-svg m3-sp-svg"><defs><linearGradient id="rv" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#f87171"/><stop offset="50%" stop-color="#f8fafc"/><stop offset="100%" stop-color="#ef4444"/></linearGradient></defs><polygon points="20,3 27,11 23,11 23,29 27,29 20,37 13,29 17,29 17,11 13,11" fill="url(#rv)" stroke="#fef08a" stroke-width="1.8" stroke-linejoin="round"/><rect x="15" y="14" width="10" height="12" rx="3" fill="#dc2626" stroke="#ffffff" stroke-width="1.4"/><polygon points="20,5 16,10 24,10" fill="#fef08a"/><polygon points="20,35 16,30 24,30" fill="#fef08a"/></svg>`,
+  },
+  helicopter: {
+    bg: 'linear-gradient(145deg, #065f46 0%, #064e3b 100%)',
+    svg: `<svg viewBox="0 0 40 40" class="m3-svg m3-sp-svg"><circle cx="20" cy="22" r="10" fill="#fbbf24" stroke="#fef3c7" stroke-width="2"/><circle cx="20" cy="22" r="5" fill="#10b981" stroke="#ffffff" stroke-width="1.5"/><g class="m3-rotor"><rect x="4" y="18" width="32" height="4" rx="2" fill="#fef08a" stroke="#78350f" stroke-width="1.2"/><rect x="18" y="4" width="4" height="32" rx="2" fill="#fef08a" stroke="#78350f" stroke-width="1.2"/></g><circle cx="20" cy="20" r="3.5" fill="#ffffff" stroke="#b45309" stroke-width="1.5"/></svg>`,
+  },
+  bomb: {
+    bg: 'linear-gradient(145deg, #7f1d1d 0%, #450a0a 100%)',
+    svg: `<svg viewBox="0 0 40 40" class="m3-svg m3-sp-svg"><rect x="8" y="13" width="7" height="21" rx="2.5" fill="#ef4444" stroke="#fee2e2" stroke-width="1.4"/><rect x="16.5" y="11" width="7" height="23" rx="2.5" fill="#dc2626" stroke="#fef08a" stroke-width="1.5"/><rect x="25" y="13" width="7" height="21" rx="2.5" fill="#ef4444" stroke="#fee2e2" stroke-width="1.4"/><rect x="7" y="21" width="26" height="4.5" rx="1.5" fill="#1e293b" stroke="#fbbf24" stroke-width="1"/><path d="M20 11 C20 6, 25 5, 28 7" fill="none" stroke="#fde68a" stroke-width="2" stroke-linecap="round"/><polygon points="29,3 31,7 35,7 32,9 33,13 29,10 25,13 26,9 23,7 27,7" fill="#fef08a"/></svg>`,
+  },
+  rainbow: {
+    bg: 'linear-gradient(135deg, #f43f5e, #f59e0b, #22c55e, #38bdf8, #a855f7)',
+    svg: `<svg viewBox="0 0 40 40" class="m3-svg m3-sp-svg"><defs><radialGradient id="rb" cx="35%" cy="30%"><stop offset="0%" stop-color="#ffffff"/><stop offset="45%" stop-color="#fde047"/><stop offset="100%" stop-color="#a855f7"/></radialGradient></defs><circle cx="20" cy="20" r="14" fill="url(#rb)" stroke="#ffffff" stroke-width="2.2"/><polygon points="20,6 23,17 34,20 23,23 20,34 17,23 6,20 17,17" fill="rgba(255,255,255,0.85)"/><circle cx="20" cy="20" r="4" fill="#ffffff"/></svg>`,
+  },
+};
+
+const SPECIAL_TIPS: Record<Exclude<SpecialKind, 'none'>, string> = {
+  helicopter: '🚁 Dron — 2× klikni pro start na cíl, nebo spoj s jiným pomocníkem!',
+  rocket_h: '🚀 Raketa (řádek) — 2× klikni pro odpálení celého řádku, nebo spoj s pomocníkem!',
+  rocket_v: '🚀 Raketa (sloupec) — 2× klikni pro odpálení celého sloupce, nebo spoj s pomocníkem!',
+  bomb: '🧨 Dynamit (výbuch 5×5) — 2× klikni pro velký výbuch, nebo spoj s pomocníkem!',
+  rainbow: '🪩 Discokoule — prohoď s barvou, 2× klikni (1–2 nejčastější barvy), nebo spoj s pomocníkem!',
+};
+
 interface Cell {
   kind: number; // -1 = crate, -2 = blocked void, -3 = adjacent-color orb
   special: SpecialKind;
@@ -94,26 +125,31 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
   let clearingKeys = new Set<string>();
   let dropKeys = new Set<string>();
+  let spawnKeys = new Set<string>();
   let hintKeys = new Set<string>();
   let hintTimer: number | null = null;
   let reshuffleBanner = '';
+  let infoBanner = '';
+  let infoTimer: number | null = null;
   let vfxHtml = '';
   let boardShake = false;
 
   const grid: (Cell | null)[][] = [];
   let carpetGrid: boolean[][] = [];
 
+  function showInfoBanner(text: string, ms = 2200): void {
+    infoBanner = text;
+    if (infoTimer !== null) window.clearTimeout(infoTimer);
+    infoTimer = window.setTimeout(() => {
+      infoBanner = '';
+      container.querySelector('.m3-info-banner')?.remove();
+    }, ms);
+  }
+
   function isBlockedCell(r: number, c: number): boolean {
-    const pattern = currentLevel % 4;
-    if (pattern === 0) {
+    if (currentLevel <= 4) return false;
+    if (currentLevel % 2 === 1) {
       return (r === 0 || r === SIZE - 1) && (c === 0 || c === SIZE - 1);
-    }
-    if (pattern === 1) {
-      if (SIZE >= 8) return (r === 3 || r === 4) && (c === 3 || c === 4);
-      return (r === 3 && (c === 0 || c === SIZE - 1));
-    }
-    if (pattern === 2) {
-      return (r === 3 || r === 4) && (c === 0 || c === SIZE - 1);
     }
     return false;
   }
@@ -717,7 +753,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   function collectClearsAndBuildVfx(
     initialSet: Set<string>,
     rainbowOrigin?: { r: number; c: number }
-  ): { clearedSet: Set<string>; html: string; hasRainbow: boolean; shake: boolean } {
+  ): { clearedSet: Set<string>; html: string; hasRainbow: boolean; hasSpecial: boolean; shake: boolean } {
     const clearedSet = new Set<string>();
     const queue = Array.from(initialSet);
     const rocketsH: number[] = [];
@@ -816,6 +852,12 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     for (const b of bombs) {
       parts.push(`<div class="m3-shockwave" style="left:${b.c * cellPct + cellPct / 2}%;top:${b.r * cellPct + cellPct / 2}%"></div>`);
     }
+    for (const drn of drones) {
+      const txPct = drn.to.c * cellPct + cellPct / 2;
+      const tyPct = drn.to.r * cellPct + cellPct / 2;
+      parts.push(`<div class="m3-drone-target" style="left:${txPct}%;top:${tyPct}%">🎯</div>`);
+      parts.push(`<div class="m3-drone-fly" style="left:${txPct}%;top:${tyPct}%">🚁</div>`);
+    }
 
     // Center floating label
     if (clearedSet.size > 0) {
@@ -831,9 +873,9 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       const label = hasRainbow
         ? '🪩 DISCO BLESK!'
         : drones.length > 0
-        ? '🚁 DRON!'
+        ? '🚁 DRON ÚTOČÍ!'
         : bombs.length > 0
-        ? '🧨 DYNAMIT!'
+        ? '🧨 DYNAMIT 5×5!'
         : rocketsH.length > 0 || rocketsV.length > 0
         ? '🚀 ZÁSAH!'
         : `+${clearedSet.size}`;
@@ -842,7 +884,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       );
     }
 
-    return { clearedSet, html: parts.join(''), hasRainbow, shake };
+    const hasSpecial = hasRainbow || drones.length > 0 || bombs.length > 0 || rocketsH.length > 0 || rocketsV.length > 0;
+    return { clearedSet, html: parts.join(''), hasRainbow, hasSpecial, shake };
   }
 
   async function resolveAllClears(
@@ -864,7 +907,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       vfxHtml = preview.html;
       boardShake = preview.shake;
       render();
-      await new Promise((r) => setTimeout(r, preview.hasRainbow ? 360 : 240));
+      await new Promise((r) => setTimeout(r, preview.hasRainbow ? 620 : preview.hasSpecial ? 540 : 320));
 
       // Phase B: Actually clear tiles, break adjacent crates, spawn specials & apply gravity
       clearingKeys = new Set();
@@ -936,11 +979,20 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         }
       }
 
+      spawnKeys.clear();
       if (firstPass) {
         for (const sp of createdSpecials) {
           if (!grid[sp.r][sp.c]?.blocked) {
             grid[sp.r][sp.c] = { kind: sp.kind, special: sp.special };
+            spawnKeys.add(`${sp.r},${sp.c}`);
           }
+        }
+        if (createdSpecials.length > 0) {
+          const spType = createdSpecials[0].special;
+          if (spType === 'helicopter') showInfoBanner('🚁 Vznikl Dron! 2× klikni nebo spoj s pomocníkem');
+          else if (spType === 'bomb') showInfoBanner('🧨 Vznikl Dynamit 5×5! 2× klikni nebo spoj');
+          else if (spType === 'rainbow') showInfoBanner('🪩 Vznikla Discokoule! Prohoď s barvou nebo 2× klikni');
+          else if (spType === 'rocket_h' || spType === 'rocket_v') showInfoBanner('🚀 Vznikla Raketa! 2× klikni nebo spoj');
         }
         firstPass = false;
       }
@@ -955,6 +1007,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     }
 
     dropKeys.clear();
+    spawnKeys.clear();
     ensurePlayableBoard(true);
     busy = false;
     checkEndState();
@@ -1201,6 +1254,10 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       return;
     }
 
+    const selectedCell = selected ? grid[selected.r]?.[selected.c] : null;
+    const activeSpecialTip =
+      selectedCell && selectedCell.special !== 'none' ? SPECIAL_TIPS[selectedCell.special] : '';
+
     container.classList.remove('hidden');
     container.innerHTML = `
       <div class="ts-modal m3-modal ts-modal-fullscreen">
@@ -1229,6 +1286,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
           <div class="m3-board-wrap">
             ${reshuffleBanner ? `<div class="m3-reshuffle-banner">${reshuffleBanner}</div>` : ''}
+            ${infoBanner ? `<div class="m3-info-banner">${infoBanner}</div>` : ''}
+            ${activeSpecialTip ? `<div class="m3-tip-bar">${activeSpecialTip}</div>` : ''}
             <div class="m3-wood-frame">
               <div class="m3-vfx-layer">${vfxHtml}</div>
               <div class="m3-board ${boardShake ? 'm3-shake' : ''}" id="m3-board" style="--m3-cols:${SIZE}">
@@ -1253,23 +1312,15 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                           return `<button class="m3-cell ${slotParity} m3-orb ${hasCarpet} ${isClr ? 'm3-clearing' : ''}" style="background:${orbVis.bg}" data-r="${r}" data-c="${c}" title="Spáruj stejnou barvu vedle koule">${orbVis.svg}<span class="m3-orb-ring"></span></button>`;
                         }
                         const vis = TILE_VISUALS[cell.kind];
+                        const isSpecial = cell.special !== 'none';
                         const isRainbow = cell.special === 'rainbow';
+                        const isSpawn = spawnKeys.has(key);
                         const iceClass = cell.ice ? `m3-ice-${cell.ice}` : '';
                         const chainClass = cell.chained ? 'm3-chained' : '';
-                        const spBadge =
-                          cell.special === 'rocket_h'
-                            ? '↔️'
-                            : cell.special === 'rocket_v'
-                            ? '↕️'
-                            : cell.special === 'bomb'
-                            ? '🧨'
-                            : cell.special === 'helicopter'
-                            ? '🚁'
-                            : '';
+                        const spVisual = cell.special !== 'none' ? SPECIAL_VISUALS[cell.special] : null;
                         return `
-                          <button class="m3-cell ${slotParity} ${hasCarpet} ${iceClass} ${chainClass} ${isSel ? 'sel' : ''} ${isHint ? 'm3-hint' : ''} ${cell.special !== 'none' ? 'special' : ''} ${isRainbow ? 'rainbow' : ''} ${isClr ? 'm3-clearing' : ''} ${isDrop ? 'm3-drop' : ''}" style="background:${isRainbow ? 'linear-gradient(135deg,#f43f5e,#f59e0b,#22c55e,#38bdf8,#a855f7)' : vis.bg}" data-r="${r}" data-c="${c}">
-                            ${isRainbow ? '<span class="m3-rainbow-core">🪩</span>' : vis.svg}
-                            ${spBadge && !isRainbow ? `<em class="m3-sp">${spBadge}</em>` : ''}
+                          <button class="m3-cell ${slotParity} ${hasCarpet} ${iceClass} ${chainClass} ${isSel ? 'sel' : ''} ${isHint ? 'm3-hint' : ''} ${isSpecial ? `special m3-special-tile m3-sp-${cell.special}` : ''} ${isRainbow ? 'rainbow' : ''} ${isClr ? 'm3-clearing' : ''} ${isDrop ? 'm3-drop' : ''} ${isSpawn ? 'm3-spawn-pop' : ''}" style="background:${spVisual ? spVisual.bg : vis.bg}" data-r="${r}" data-c="${c}">
+                            ${spVisual ? spVisual.svg : vis.svg}
                             ${cell.chained ? '<em class="m3-chain-badge">⛓️</em>' : ''}
                           </button>
                         `;

@@ -104,3 +104,15 @@ flowchart LR
 1. `03_ART_AND_JUICE_GUIDE.md` — vizuální bible, pravidla měřítek spritů, palety epoch, zvukové a animační efekty.
 2. `04_ECONOMY_AND_PROGRESSION.md` — kompletní číselné tabulky budov, receptů, XP křivek a vyvážení miniher.
 3. `05_ROADMAP.md` — realizační plán po milnících (Milník 1 = 100% dotažený Pravěk včetně ohrady, kánoe a epochových vojáků; Milník 2 = Plinko event a létající odměny; Milník 3 = Mezopotámie & Egypt).
+
+
+---
+
+## Zákon čitelnosti prvků a efektů (Visible & Expressive Feedback Law)
+
+Závazné pravidlo pro všechny herní režimy a minihry (AP 9. 12. 2026):
+
+1. **Celobuněčná čitelnost (Full-cell legibility):** Speciální prvky a pomocníci (dron, raketa, dynamit, discokoule) MUSÍ nahradit kostku velkou, nezaměnitelnou celobuněčnou ilustrací (75–85 % plochy buňky) — nikdy malým odznakem v rohu běžné kostky.
+2. **Čitelné měřítko a časování efektů:** Vizuální efekty (paprsky, rázové vlny, dráha dronu, zásah cíle) musí být velké, vysoce kontrastní a dostatečně dlouhé, aby hráč očima bezpečně přečetl příčinu → trajektorii → dopad (`300–350 ms` běžné čištění, `500–650 ms` speciální prvky a komba).
+3. **Jasná zpětná vazba pro hráče:** Vznik nového speciálního prvku vyvolá pop-in animaci + krátké vysvětlující hlášení; první klepnutí/výběr speciálního prvku zobrazí jednořádkovou nápovědu, co prvek dělá a jak ho použít.
+4. **Žádné nesmyslné díry uprostřed desky:** Hrací plocha musí být čistá a plynulá bez libovolných prázdných děr uprostřed pole, které by zbytečně rozbíjely tahy.
