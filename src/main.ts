@@ -21,10 +21,19 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 function registerSw(): void {
   if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
     window.addEventListener('load', () => {
-      void navigator.serviceWorker.register('./sw.js').catch(() => {
-        // SW registration optional in dev
-      });
+      void navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => reg.update().catch(() => undefined))
+        .catch(() => {
+          // SW registration optional in dev
+        });
     });
   }
 }

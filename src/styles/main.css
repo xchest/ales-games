@@ -1690,7 +1690,7 @@ body,
     flex-wrap: wrap;
   }
   .m3-wood-frame {
-    width: min(94vw, calc(100dvh - 215px), 440px);
+    width: min(96vw, calc(100dvh - 195px), 480px);
     aspect-ratio: 1;
   }
   .m3-side-right .m3-booster-btn {
