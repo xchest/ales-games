@@ -1,28 +1,22 @@
-# 05 — Realizační Roadmapa (Milníky)
+# ChronoTown — Stabilní Master Roadmapa
 
-Vývoj postupuje striktně po uzavřených milnících — každý milník má jasné zadání a ověřitelný výsledek.
+> **Norma projektu:** [00_MASTER_GAME_DEV_CHECKPOINT.md](00_MASTER_GAME_DEV_CHECKPOINT.md) (`FROZEN v1.0`) — neměnit.
+> **Pravidlo práce s roadmapou:** Tato hlavní kostra zůstává **stabilní**. Při každém dalším kroku vývoje otevřeme **právě jednu podsekci** níže, provedeme její **cílený výzkum → návrh → implementaci → 5 Release Gates** a zapíšeme výsledek výhradně do jejího souboru. Tím nevzniká chaos napříč projektem.
 
----
+## Přehled 6 stálých podsekcí
 
-## Milník 1 — 100 % autentický Pravěk & Game Juice *(aktuální)*
-- **Cíl:** Na startu hry není ani jeden moderní či evropský objekt. Celý Pravěk (Afrika) je vizuálně jednotný a dává okamžitou odezvu.
-- **Obsah:**
-  - Kompletní sada pravěkých spritů: chýše, sýpka (`africa_barn`), pec (`africa_bakery`), drtič (`africa_mill`), ohrada (`africa_corral`), stanoviště poslů (`africa_courier`), stanoviště karavan (`africa_caravan_post`), karavana (`africa_caravan`), dlabaná kánoe (`africa_canoe`), baobab, totem, lovec s oštěpem (`africa_hunter`), savanová šelma (`africa_beast`).
-  - Písková stezka s dřevěným mostem přes řeku, plynule kráčející obyvatelé, 4×4 parcely.
-  - Létající odměny do horního HUD (`.reward-fly`), iOS PNG ikony (`180/192/512`) a čistý mobilní layout.
+| ID | Podsekce | Soubor | Stav | Hlavní zaměření |
+|---|---|---|---|---|
+| **SUB-01** | Kostičky (Match-3) | [SUB-01_MATCH3_KOSTICKY.md](roadmap/SUB-01_MATCH3_KOSTICKY.md) | `[READY]` | Power-upy, komba, auto-reshuffle, celobuněčné VFX, oddělení `Match3Engine` + unit testy |
+| **SUB-02** | Vojáci (Gate Runner) | [SUB-02_VOJACI_GATE_RUNNER.md](roadmap/SUB-02_VOJACI_GATE_RUNNER.md) | `[NEXT]` | Cílený výzkum vln, beden, zbraní, pastí, bossů, hit-stop VFX a čitelnosti bojiště |
+| **SUB-03** | Obrana pokladnice (Tower Defense) | [SUB-03_TOWER_DEFENSE_OBRANA.md](roadmap/SUB-03_TOWER_DEFENSE_OBRANA.md) | `[PLANNED]` | Jednoduchá Tower Defense: stavění věží podél cesty, obrana peněz před nájezdy opic/nepřátel (nahrazuje/rozšiřuje Farm Simulator) |
+| **SUB-04** | Město & 10 Epoch | [SUB-04_MESTO_A_EPOCHY.md](roadmap/SUB-04_MESTO_A_EPOCHY.md) | `[ACTIVE]` | Izometrické město, Pravěk → Postmoderna, doprava (vlak/loď/vrtulník), budovy a Divy |
+| **SUB-05** | Optimalizace & Čistá architektura | [SUB-05_OPTIMALIZACE_A_ARCHITEKTURA.md](roadmap/SUB-05_OPTIMALIZACE_A_ARCHITEKTURA.md) | `[PLANNED]` | Dělení god-files (≤ 500–800 ř.), `OffscreenCanvas` cache, 60 FPS iPhone Safari, úklid legacy rendererů |
+| **SUB-06** | Eventy, Ekonomika & Retence | [SUB-06_EVENTY_A_EKONOMIKA.md](roadmap/SUB-06_EVENTY_A_EKONOMIKA.md) | `[PLANNED]` | Denní/týdenní eventy napříč systémy, pasivní obchod odměn, pity křivky bez paywallu |
 
-## Milník 2 — Event Plinko (*Bloom & Buzz*) & Kampaňové příběhy
-- **Cíl:** Dlouhodobá motivace po vzoru Township live-ops eventů.
-- **Obsah:**
-  - Interaktivní Plinko/Pinball eventová minihra: žetony získané v Kostičkách a Vojácích pouští kuličku do kolíčků s násobiteli `×1 / ×2 / ×3 / ×10`.
-  - Rozšířená kampaň pro všechny epochy (5–8 úkolů v každé éře s odměnami a dialogy postav).
-
-## Milník 3 — Mezopotámie & Starověký Egypt (kompletní epochové sady)
-- **Cíl:** Přechod do 2. a 3. epochy viditelně promění celé město.
-- **Obsah:** Vlastní sprity továren, sýpek, lodí (rákosový člun, nilská feluka), vojáků (sumerský oddíl, válečné vozy) a divů (Zikkurat, Pyramida).
-
-## Milník 4 — Persie, Řecko, Řím & Středověk (Epochy 3–8)
-- **Cíl:** Hlubší výrobní řetězce, kamenný most, první dlážděné cesty a přechod na železnici od Vrcholného Říma / Evropy.
-
-## Milník 5 — Moderní & Postmoderní éra + Komunita (Epocha 9)
-- **Cíl:** Železnice, moderní továrny, mrakodrapy, chytrý asfalt, rychlovlak, orbitální věž a volitelné sdílené žebříčky / kooperace přes GitHub Gist.
+## Životní cyklus jedné podsekce
+1. **Otevřít podsekci** (`[PLANNED]` / `[NEXT]` → `[IN_PROGRESS]`)
+2. **Cílený výzkum** (herní mechaniky, vizuální reference, výkonové limity pro danou podsekci)
+3. **Návrh & implementace** dle [00_MASTER_GAME_DEV_CHECKPOINT.md](00_MASTER_GAME_DEV_CHECKPOINT.md)
+4. **5 Release Gates** (`tsc` + `build` + `test` + konzole + živá optická QA desktop & mobil)
+5. **Uzavřít podsekci** (`[DONE]` + odkaz na commit a měření) a přejít na další.

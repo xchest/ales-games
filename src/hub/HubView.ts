@@ -58,8 +58,8 @@ export function renderHubView(
       <main class="splash-hero">
         <div class="splash-emblem">
           <div class="splash-badge">0 Kč • BEZ REKLAM • PC + iPHONE</div>
-          <h1 class="splash-title">ALEŠOV</h1>
-          <div class="splash-tagline">MĚSTO • KOSTIČKY • VOJÁCI</div>
+          <h1 class="splash-title">CHRONOTOWN</h1>
+          <div class="splash-tagline">MĚSTO • KOSTIČKY • VOJÁCI • OBRANA</div>
         </div>
       </main>
 

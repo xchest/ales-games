@@ -1,7 +1,7 @@
 {
-  "name": "Alešovy Hry",
-  "short_name": "Alešovy Hry",
-  "description": "Vlastní bezplatné hry bez reklam a mikrotransakcí: Township, Farmland, Top War.",
+  "name": "ChronoTown",
+  "short_name": "ChronoTown",
+  "description": "ChronoTown: Město napříč epochami, Kostičky, Vojáci a Obrana pokladnice bez reklam a mikrotransakcí.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
