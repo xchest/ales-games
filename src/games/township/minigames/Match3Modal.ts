@@ -73,7 +73,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   let comboCount = 0;
   let selected: { r: number; c: number } | null = null;
   let busy = false;
-  let dragStart: { r: number; c: number; x: number; y: number } | null = null;
+  let dragStart: { r: number; c: number; x: number; y: number; pointerId: number; cellSize: number } | null = null;
 
   let activeTool: ActiveTool = null;
   let boosters = { hammer: 2, row: 1, col: 1, shuffle: 1 };
@@ -742,7 +742,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                         const isClr = clearingKeys.has(key);
                         const isDrop = dropKeys.has(key);
                         if (cell.kind === -1) {
-                          return `<button class="m3-cell crate ${isSel ? 'sel' : ''} ${isClr ? 'm3-clearing' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" /></button>`;
+                          return `<button class="m3-cell crate ${isSel ? 'sel' : ''} ${isClr ? 'm3-clearing' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" draggable="false" /></button>`;
                         }
                         const vis = TILE_VISUALS[cell.kind];
                         const isRainbow = cell.special === 'rainbow';
@@ -847,8 +847,24 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     container.querySelector('#bst-shuffle')?.addEventListener('click', shuffleBoard);
 
     const board = container.querySelector<HTMLElement>('#m3-board');
+
+    const clearDragVisuals = (): void => {
+      board?.querySelectorAll<HTMLButtonElement>('.m3-cell').forEach((el) => {
+        el.classList.remove('m3-dragging', 'm3-drop-target');
+        el.style.transform = '';
+      });
+    };
+
+    const getNeighbor = (sr: number, sc: number, dx: number, dy: number): { tr: number; tc: number; axis: 'h' | 'v' } => {
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        return { tr: sr, tc: sc + (dx > 0 ? 1 : -1), axis: 'h' };
+      }
+      return { tr: sr + (dy > 0 ? 1 : -1), tc: sc, axis: 'v' };
+    };
+
     board?.addEventListener('pointerdown', (e) => {
       if (busy || phase !== 'playing') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.m3-cell');
       if (!btn) return;
       const r = Number(btn.dataset.r);
@@ -857,28 +873,103 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         void applyActiveTool(r, c);
         return;
       }
-      dragStart = { r, c, x: e.clientX, y: e.clientY };
+      const cur = grid[r]?.[c];
+      if (!cur || cur.blocked || cur.kind < 0) return;
+      e.preventDefault();
+      try {
+        board.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable
+      }
+      const cellSize = Math.max(36, btn.getBoundingClientRect().width + 4);
+      dragStart = { r, c, x: e.clientX, y: e.clientY, pointerId: e.pointerId, cellSize };
+      clearDragVisuals();
+      btn.classList.add('m3-dragging');
+      btn.style.transform = 'scale(1.08)';
     });
 
-    board?.addEventListener('pointerup', (e) => {
-      if (busy || phase !== 'playing' || activeTool || !dragStart) return;
+    board?.addEventListener('pointermove', (e) => {
+      if (!dragStart || e.pointerId !== dragStart.pointerId || busy || phase !== 'playing' || activeTool) return;
       const dx = e.clientX - dragStart.x;
       const dy = e.clientY - dragStart.y;
-      if (Math.hypot(dx, dy) > 18) {
-        const sr = dragStart.r;
-        const sc = dragStart.c;
-        const tr = Math.abs(dx) > Math.abs(dy) ? sr : sr + (dy > 0 ? 1 : -1);
-        const tc = Math.abs(dx) > Math.abs(dy) ? sc + (dx > 0 ? 1 : -1) : sc;
-        dragStart = null;
-        if (tr >= 0 && tr < SIZE && tc >= 0 && tc < SIZE) {
+      const dist = Math.hypot(dx, dy);
+
+      board.querySelectorAll<HTMLButtonElement>('.m3-cell.m3-drop-target').forEach((el) => {
+        el.classList.remove('m3-drop-target');
+        el.style.transform = '';
+      });
+
+      const dragBtn = board.querySelector<HTMLButtonElement>(`.m3-cell[data-r="${dragStart.r}"][data-c="${dragStart.c}"]`);
+      if (!dragBtn) return;
+
+      if (dist < 4) {
+        dragBtn.style.transform = 'scale(1.08)';
+        return;
+      }
+
+      const { tr, tc, axis } = getNeighbor(dragStart.r, dragStart.c, dx, dy);
+      const inBounds = tr >= 0 && tr < SIZE && tc >= 0 && tc < SIZE;
+      const nCell = inBounds ? grid[tr]?.[tc] : null;
+      const movable = Boolean(nCell && !nCell.blocked && nCell.kind >= 0);
+
+      const maxTravel = movable ? dragStart.cellSize : dragStart.cellSize * 0.25;
+      const rawDelta = axis === 'h' ? dx : dy;
+      const clamped = Math.max(-maxTravel, Math.min(maxTravel, rawDelta));
+      const tx = axis === 'h' ? clamped : 0;
+      const ty = axis === 'v' ? clamped : 0;
+
+      dragBtn.style.transform = `translate(${tx}px, ${ty}px) scale(1.08)`;
+
+      if (movable) {
+        const nBtn = board.querySelector<HTMLButtonElement>(`.m3-cell[data-r="${tr}"][data-c="${tc}"]`);
+        if (nBtn) {
+          nBtn.classList.add('m3-drop-target');
+          nBtn.style.transform = `translate(${-tx}px, ${-ty}px)`;
+        }
+        if (dist >= dragStart.cellSize * 0.55) {
+          const sr = dragStart.r;
+          const sc = dragStart.c;
+          dragStart = null;
+          clearDragVisuals();
+          try {
+            board.releasePointerCapture(e.pointerId);
+          } catch {
+            // Ignore
+          }
           void trySwap(sr, sc, tr, tc);
+        }
+      }
+    });
+
+    const handlePointerEnd = (e: PointerEvent): void => {
+      if (!dragStart || e.pointerId !== dragStart.pointerId) return;
+      const start = dragStart;
+      dragStart = null;
+      clearDragVisuals();
+      try {
+        board?.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+      if (e.type === 'pointercancel' || busy || phase !== 'playing' || activeTool) return;
+
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist >= Math.max(14, start.cellSize * 0.28)) {
+        const { tr, tc } = getNeighbor(start.r, start.c, dx, dy);
+        if (tr >= 0 && tr < SIZE && tc >= 0 && tc < SIZE) {
+          const nCell = grid[tr]?.[tc];
+          if (nCell && !nCell.blocked && nCell.kind >= 0) {
+            void trySwap(start.r, start.c, tr, tc);
+          }
         }
         return;
       }
 
-      const r = dragStart.r;
-      const c = dragStart.c;
-      dragStart = null;
+      const r = start.r;
+      const c = start.c;
       const cur = grid[r]?.[c];
       if (!cur || cur.blocked || cur.kind < 0) return;
 
@@ -894,7 +985,10 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         selected = { r, c };
         render();
       }
-    });
+    };
+
+    board?.addEventListener('pointerup', handlePointerEnd);
+    board?.addEventListener('pointercancel', handlePointerEnd);
   }
 
   render();
