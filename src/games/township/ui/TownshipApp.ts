@@ -793,6 +793,14 @@ export class TownshipApp {
         level: this.state.match3Level,
         streak: this.state.match3Streak ?? 0,
         eraIcons: era.match3Icons,
+        coins: this.state.coins,
+        onSpendCoins: (amt) => {
+          if (this.state.coins < amt) return false;
+          this.state.coins -= amt;
+          this.saveState();
+          this.renderHud();
+          return true;
+        },
         tcash: this.state.tcash,
         onSpendTcash: (amt) => {
           if (this.state.tcash < amt) return false;

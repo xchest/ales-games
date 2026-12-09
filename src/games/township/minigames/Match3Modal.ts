@@ -61,12 +61,27 @@ const SPECIAL_VISUALS: Record<Exclude<SpecialKind, 'none'>, { bg: string; svg: s
 };
 
 const SPECIAL_TIPS: Record<Exclude<SpecialKind, 'none'>, string> = {
-  helicopter: '🚁 Dron — 2× klikni pro start na cíl, nebo spoj s jiným pomocníkem!',
-  rocket_h: '🚀 Raketa (řádek) — 2× klikni pro odpálení celého řádku, nebo spoj s pomocníkem!',
-  rocket_v: '🚀 Raketa (sloupec) — 2× klikni pro odpálení celého sloupce, nebo spoj s pomocníkem!',
-  bomb: '🧨 Dynamit (výbuch 5×5) — 2× klikni pro velký výbuch, nebo spoj s pomocníkem!',
-  rainbow: '🪩 Discokoule — prohoď s barvou, 2× klikni (1–2 nejčastější barvy), nebo spoj s pomocníkem!',
+  helicopter: '🚁 Dron — posuň o 1 pole, 2× klikni pro start, nebo spoj s pomocníkem!',
+  rocket_h: '🚀 Raketa (řádek) — posuň o 1 pole, 2× klikni, nebo spoj s pomocníkem!',
+  rocket_v: '🚀 Raketa (sloupec) — posuň o 1 pole, 2× klikni, nebo spoj s pomocníkem!',
+  bomb: '🧨 Dynamit (výbuch 5×5) — posuň o 1 pole, 2× klikni, nebo spoj s pomocníkem!',
+  rainbow: '🪩 Discokoule — prohoď s barvou, 2× klikni, nebo spoj s pomocníkem!',
 };
+
+const BOOSTER_PRICES: Record<StartBooster, number> = {
+  helicopter: 40,
+  rocket_h: 40,
+  bomb: 60,
+  rainbow: 100,
+};
+
+function rollRandomFreeBooster(): StartBooster {
+  const r = Math.random();
+  if (r < 0.3) return 'helicopter';
+  if (r < 0.6) return 'rocket_h';
+  if (r < 0.85) return 'bomb';
+  return 'rainbow';
+}
 
 interface Cell {
   kind: number; // -1 = crate, -2 = blocked void, -3 = adjacent-color orb
@@ -82,6 +97,8 @@ export interface Match3Options {
   level: number;
   streak: number;
   eraIcons?: string[];
+  coins?: number;
+  onSpendCoins?: (amount: number) => boolean;
   tcash: number;
   onSpendTcash: (amount: number) => boolean;
   onWin: (pointsEarned: number) => void;
@@ -100,7 +117,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   const crateTarget = opts.level >= 2 ? Math.min(8, 2 + opts.level) : 0;
 
   let phase: 'launch' | 'playing' | 'won' | 'lost' = 'launch';
-  let startBooster: StartBooster = 'rocket_h';
+  let playerCoins = opts.coins ?? 0;
+  const selectedPaidBoosters = new Set<StartBooster>();
   let movesLeft = maxMoves;
   let movesUsed = 0;
   let collectedA = 0;
@@ -166,7 +184,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     return 0.25;
   }
 
-  function initBoard(): void {
+  function initBoard(boostersToPlace: StartBooster[] = [rollRandomFreeBooster()]): void {
     SIZE = currentLevel <= 1 ? 7 : 8;
     numColors = currentLevel <= 3 ? 4 : 5;
     goalTypeA = currentLevel % numColors;
@@ -315,7 +333,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     }
     orbTarget = orbsPlaced;
 
-    // Place chosen start booster on a random active gem
+    // Place free random bonus + any coin-purchased boosters on distinct active gems
     const candidates: Array<{ r: number; c: number }> = [];
     for (let r = 1; r < SIZE - 1; r++) {
       for (let c = 1; c < SIZE - 1; c++) {
@@ -325,10 +343,27 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         }
       }
     }
-    if (candidates.length > 0) {
-      const pick = candidates[Math.floor(Math.random() * candidates.length)];
-      const cell = grid[pick.r][pick.c]!;
-      cell.special = startBooster;
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    boostersToPlace.forEach((sp, idx) => {
+      const pick = candidates[idx];
+      if (pick && grid[pick.r][pick.c]) {
+        grid[pick.r][pick.c]!.special = sp;
+      }
+    });
+    const freePick = boostersToPlace[0];
+    if (freePick) {
+      const label =
+        freePick === 'helicopter'
+          ? '🚁 Dron'
+          : freePick === 'rocket_h'
+          ? '🚀 Raketa'
+          : freePick === 'bomb'
+          ? '🧨 Dynamit'
+          : '🪩 Discokoule';
+      showInfoBanner(`🎲 Náhodný startovní bonus: ${label}!`);
     }
     ensurePlayableBoard(false);
   }
@@ -339,7 +374,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       const a = grid[r1]?.[c1];
       const b = grid[r2]?.[c2];
       if (!a || !b || a.blocked || b.blocked || a.kind < 0 || b.kind < 0 || a.chained || b.chained) return;
-      if (a.special === 'rainbow' || b.special === 'rainbow' || (a.special !== 'none' && b.special !== 'none')) {
+      if (a.special !== 'none' || b.special !== 'none') {
         valid.push({ r1, c1, r2, c2 });
         return;
       }
@@ -1153,6 +1188,19 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       return;
     }
 
+    // Single special swapped 1 tile onto any adjacent normal gem -> move & fire from new position!
+    if (a.special !== 'none' || b.special !== 'none') {
+      movesLeft--;
+      movesUsed++;
+      selected = null;
+      const spR = a.special !== 'none' ? r2 : r1;
+      const spC = a.special !== 'none' ? c2 : c1;
+      const m = findMatches();
+      const clearSet = new Set<string>([`${spR},${spC}`, ...m.cells]);
+      await resolveAllClears(clearSet, m.specials);
+      return;
+    }
+
     const first = findMatches();
     if (first.cells.size === 0) {
       grid[r1][c1] = a;
@@ -1219,20 +1267,28 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
             <button class="modal-close" id="m3-close">✕</button>
           </div>
           <div class="m3-launch-card">
-            <div class="m3-launch-sub">Série výher: 🔥 ${opts.streak} • Tahy: ${maxMoves}</div>
+            <div class="m3-launch-sub">Série výher: 🔥 ${opts.streak} • Tahy: ${maxMoves} • 🪙 ${playerCoins}</div>
             <div class="m3-launch-goals">
               <div class="m3-goal-chip">${visA.svg} <span>${goalNeedA}×</span></div>
               <div class="m3-goal-chip">${visB.svg} <span>${goalNeedB}×</span></div>
               ${crateTarget > 0 ? `<div class="m3-goal-chip"><img src="./sprites/m3_crate.png" class="m3-crate-mini" alt="Bedna"/> <span>${crateTarget}×</span></div>` : ''}
             </div>
-            <div class="m3-launch-label">Vyber startovní booster zdarma:</div>
+            <div class="m3-launch-label">🎁 Zdarma na start: <strong>🎲 Náhodný bonus</strong></div>
+            <div class="m3-launch-label">Dokup si další pomocníky na start (volitelné):</div>
             <div class="m3-launch-boosters">
-              <button class="m3-booster-btn ${startBooster === 'helicopter' ? 'active' : ''}" data-sb="helicopter">🚁<span>Dron</span></button>
-              <button class="m3-booster-btn ${startBooster === 'rocket_h' ? 'active' : ''}" data-sb="rocket_h">🚀<span>Raketa</span></button>
-              <button class="m3-booster-btn ${startBooster === 'bomb' ? 'active' : ''}" data-sb="bomb">🧨<span>Dynamit</span></button>
-              <button class="m3-booster-btn ${startBooster === 'rainbow' ? 'active' : ''}" data-sb="rainbow">🪩<span>Discokoule</span></button>
+              ${(['helicopter', 'rocket_h', 'bomb', 'rainbow'] as StartBooster[])
+                .map((sb) => {
+                  const active = selectedPaidBoosters.has(sb);
+                  const price = BOOSTER_PRICES[sb];
+                  const curSpent = Array.from(selectedPaidBoosters).reduce((s, k) => s + BOOSTER_PRICES[k], 0);
+                  const canAfford = active || playerCoins - curSpent >= price;
+                  const icon = sb === 'helicopter' ? '🚁' : sb === 'rocket_h' ? '🚀' : sb === 'bomb' ? '🧨' : '🪩';
+                  const name = sb === 'helicopter' ? 'Dron' : sb === 'rocket_h' ? 'Raketa' : sb === 'bomb' ? 'Dynamit' : 'Discokoule';
+                  return `<button class="m3-booster-btn ${active ? 'active' : ''}" data-sb="${sb}" ${!canAfford ? 'disabled' : ''}>${icon}<span>${name}</span><em>${price}🪙</em></button>`;
+                })
+                .join('')}
             </div>
-            <div class="m3-powerup-legend">2×2 = 🚁 Dron • 4 = 🚀 Raketa • T/L = 🧨 Dynamit • 5 = 🪩 Discokoule • spoj 2 = Mega kombo</div>
+            <div class="m3-powerup-legend">Posuň pomocníka o 1 pole pro odpal • spoj 2 = Mega kombo</div>
             <button class="btn-primary m3-play-big" id="m3-start-btn">HRÁT LEVEL ${currentLevel}</button>
           </div>
         </div>
@@ -1240,14 +1296,35 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       container.querySelector('#m3-close')?.addEventListener('click', opts.onClose);
       container.querySelectorAll<HTMLButtonElement>('[data-sb]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          audio.playPop();
-          startBooster = btn.dataset.sb as StartBooster;
+          const sb = btn.dataset.sb as StartBooster;
+          if (selectedPaidBoosters.has(sb)) {
+            selectedPaidBoosters.delete(sb);
+            audio.playPop();
+          } else {
+            const curSpent = Array.from(selectedPaidBoosters).reduce((s, k) => s + BOOSTER_PRICES[k], 0);
+            if (playerCoins - curSpent >= BOOSTER_PRICES[sb]) {
+              selectedPaidBoosters.add(sb);
+              audio.playPop();
+            } else {
+              audio.playError();
+            }
+          }
           render();
         });
       });
       container.querySelector('#m3-start-btn')?.addEventListener('click', () => {
+        const totalCost = Array.from(selectedPaidBoosters).reduce((s, k) => s + BOOSTER_PRICES[k], 0);
+        if (totalCost > 0) {
+          if (!opts.onSpendCoins?.(totalCost)) {
+            audio.playError();
+            return;
+          }
+          playerCoins -= totalCost;
+        }
+        const paidList = Array.from(selectedPaidBoosters);
+        selectedPaidBoosters.clear();
         audio.playChime();
-        initBoard();
+        initBoard([rollRandomFreeBooster(), ...paidList]);
         phase = 'playing';
         render();
       });
