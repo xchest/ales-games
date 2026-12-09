@@ -147,6 +147,7 @@ export class Town25DRenderer {
     this.height = Math.max(300, rect.height || window.innerHeight);
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
+    this.clampCamera();
   }
 
   public centerCamera(): void {
@@ -154,6 +155,17 @@ export class Town25DRenderer {
     this.zoom = this.width < 600 ? 0.85 : 1.05;
     this.camX = this.width / 2 - c.x * this.zoom;
     this.camY = this.height / 2 - c.y * this.zoom - 20;
+    this.clampCamera();
+  }
+
+  private clampCamera(): void {
+    const c = this.gridToWorld(15, 14);
+    const idealX = this.width / 2 - c.x * this.zoom;
+    const idealY = this.height / 2 - c.y * this.zoom;
+    const maxOffsetX = 950 * this.zoom;
+    const maxOffsetY = 580 * this.zoom;
+    this.camX = Math.max(idealX - maxOffsetX, Math.min(idealX + maxOffsetX, this.camX));
+    this.camY = Math.max(idealY - maxOffsetY, Math.min(idealY + maxOffsetY, this.camY));
   }
 
   public setDragActionMode(enabled: boolean): void {
@@ -275,6 +287,7 @@ export class Town25DRenderer {
       }
       this.camX += dx;
       this.camY += dy;
+      this.clampCamera();
     });
 
     const onUp = (e: PointerEvent) => {
@@ -311,6 +324,7 @@ export class Town25DRenderer {
     this.camX = pivotX - (pivotX - this.camX) * ratio;
     this.camY = pivotY - (pivotY - this.camY) * ratio;
     this.zoom = nextZoom;
+    this.clampCamera();
   }
 
   private drawDiamond(
@@ -358,13 +372,13 @@ export class Town25DRenderer {
 
     // 1a. Infinite surrounding terrain beyond the 32x32 map edges
     ctx.fillStyle = terrainFill;
-    ctx.fillRect(-5000, -5000, 10000, 10000);
+    ctx.fillRect(-12000, -12000, 24000, 24000);
     if (era.groundTint && era.groundTint !== 'rgba(0,0,0,0)') {
       ctx.fillStyle = era.groundTint;
-      ctx.fillRect(-5000, -5000, 10000, 10000);
+      ctx.fillRect(-12000, -12000, 24000, 24000);
     }
     ctx.fillStyle = 'rgba(12, 32, 18, 0.42)';
-    ctx.fillRect(-5000, -5000, 10000, 10000);
+    ctx.fillRect(-12000, -12000, 24000, 24000);
 
     // 1b. Seamless painterly terrain base across the entire 32x32 diamond (era-aware)
     const topP = this.gridToWorld(0, 0);
@@ -388,8 +402,9 @@ export class Town25DRenderer {
     // 2. Continuous painterly river (x >= 26) with scrolling water texture & sandy shoreline
     this.drawRiver(ctx, t);
 
-    // 2b. Continuous railway embankment or trade trail (y = 7), locked forest tint, and optional build grid
+    // 2b. Continuous railway embankment or trade trail (y = 7), river bridge, locked forest tint, and optional build grid
     this.drawRailway(ctx, era);
+    this.drawBridge(ctx, era, t);
     const showGrid = Boolean(opts.buildDefId || opts.moveUid);
     for (let y = 0; y < MAP_SIZE; y++) {
       for (let x = 0; x < MAP_SIZE; x++) {
@@ -472,7 +487,7 @@ export class Town25DRenderer {
       draw: () => this.drawTrain(ctx, state, t, nowMs, era),
     });
 
-    // Locked forest wild trees & expansion locks
+    // Locked forest wild trees, bushes/rocks & expansion locks
     for (let y = 0; y < MAP_SIZE; y++) {
       for (let x = 0; x < MAP_SIZE; x++) {
         if (isWaterTile(x, y) || isRailTile(x, y) || isTileUnlocked(state, x, y)) continue;
@@ -482,6 +497,12 @@ export class Town25DRenderer {
           items.push({
             depth: rx + ry,
             draw: () => this.drawSpriteAt(ctx, treeKey, x, y, 0.95, 0.8),
+          });
+        } else if ((x * 5 + y * 2) % 11 === 0) {
+          const { rx, ry } = this.rotateGrid(x, y);
+          items.push({
+            depth: rx + ry - 0.1,
+            draw: () => this.drawWildDetail(ctx, x, y, t),
           });
         }
       }
@@ -557,11 +578,28 @@ export class Town25DRenderer {
     }
     this.floatingTexts = alive;
 
+    // 10. Atmospheric polish: drifting cloud shadows & flying bird flock
+    this.drawAtmosphere(ctx, t);
+
     ctx.restore();
+
+    // Soft warm sunlight vignette in screen space
+    const vig = ctx.createRadialGradient(
+      this.width * 0.5,
+      this.height * 0.45,
+      Math.min(this.width, this.height) * 0.35,
+      this.width * 0.5,
+      this.height * 0.5,
+      Math.max(this.width, this.height) * 0.78
+    );
+    vig.addColorStop(0, 'rgba(255, 248, 220, 0.04)');
+    vig.addColorStop(1, 'rgba(15, 23, 42, 0.22)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, this.width, this.height);
   }
 
   private drawRailway(ctx: CanvasRenderingContext2D, era: EraDef): void {
-    const pStart = this.gridToWorld(-14, 7.5);
+    const pStart = this.gridToWorld(-24, 7.5);
     const pEnd = this.gridToWorld(25.8, 7.5);
     ctx.save();
     ctx.lineCap = 'butt';
@@ -583,7 +621,7 @@ export class Town25DRenderer {
       ctx.stroke();
 
       ctx.fillStyle = '#78716c';
-      for (let x = -12; x < 25; x += 2.2) {
+      for (let x = -22; x < 25; x += 2.2) {
         const m1 = this.gridToWorld(x, 7.12);
         const m2 = this.gridToWorld(x + 1.1, 7.88);
         ctx.beginPath();
@@ -613,7 +651,7 @@ export class Town25DRenderer {
     // Wooden sleepers
     ctx.strokeStyle = '#57534e';
     ctx.lineWidth = 3.5;
-    for (let x = -13.8; x < 25.6; x += 0.36) {
+    for (let x = -23.8; x < 25.6; x += 0.36) {
       const a = this.gridToWorld(x, 7.22);
       const b = this.gridToWorld(x, 7.78);
       ctx.beginPath();
@@ -626,7 +664,7 @@ export class Town25DRenderer {
     ctx.strokeStyle = '#e5e7eb';
     ctx.lineWidth = 2.4;
     for (const yOff of [7.34, 7.66]) {
-      const ra = this.gridToWorld(-14, yOff);
+      const ra = this.gridToWorld(-24, yOff);
       const rb = this.gridToWorld(25.8, yOff);
       ctx.beginPath();
       ctx.moveTo(ra.x, ra.y);
@@ -636,15 +674,118 @@ export class Town25DRenderer {
     ctx.restore();
   }
 
+  private drawBridge(ctx: CanvasRenderingContext2D, era: EraDef, t: number): void {
+    const startX = 25.6;
+    const endX = 46;
+    const pStart = this.gridToWorld(startX, 7.5);
+    const pEnd = this.gridToWorld(endX, 7.5);
+    const isAncient = era.index < 5;
+
+    ctx.save();
+    // Pilings sunk into the river with animated water ripples
+    for (let px = 27; px <= 44; px += 2.8) {
+      const p = this.gridToWorld(px, 7.6);
+      const ripple = Math.sin(t * 3 + px) * 1.5;
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + 18, 12 + ripple, 5 + ripple * 0.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = isAncient ? '#5c3a21' : '#475569';
+      ctx.fillRect(p.x - 5, p.y + 4, 10, 15);
+    }
+
+    // Bridge shadow on water
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+    ctx.lineWidth = 28;
+    ctx.beginPath();
+    ctx.moveTo(pStart.x, pStart.y + 8);
+    ctx.lineTo(pEnd.x, pEnd.y + 8);
+    ctx.stroke();
+
+    // Bridge deck
+    ctx.strokeStyle = isAncient ? '#8b5a2b' : '#64748b';
+    ctx.lineWidth = 28;
+    ctx.beginPath();
+    ctx.moveTo(pStart.x, pStart.y);
+    ctx.lineTo(pEnd.x, pEnd.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = isAncient ? '#a16207' : '#94a3b8';
+    ctx.lineWidth = 22;
+    ctx.beginPath();
+    ctx.moveTo(pStart.x, pStart.y);
+    ctx.lineTo(pEnd.x, pEnd.y);
+    ctx.stroke();
+
+    if (isAncient) {
+      // Wooden cross-planks
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 2.5;
+      for (let x = startX + 0.3; x < endX; x += 0.45) {
+        const a = this.gridToWorld(x, 7.22);
+        const b = this.gridToWorld(x, 7.78);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    } else {
+      // Steel rails continuing across the railway bridge
+      ctx.strokeStyle = '#57534e';
+      ctx.lineWidth = 3;
+      for (let x = startX + 0.2; x < endX; x += 0.4) {
+        const a = this.gridToWorld(x, 7.25);
+        const b = this.gridToWorld(x, 7.75);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#f1f5f9';
+      ctx.lineWidth = 2.4;
+      for (const yOff of [7.34, 7.66]) {
+        const ra = this.gridToWorld(startX, yOff);
+        const rb = this.gridToWorld(endX, yOff);
+        ctx.beginPath();
+        ctx.moveTo(ra.x, ra.y);
+        ctx.lineTo(rb.x, rb.y);
+        ctx.stroke();
+      }
+    }
+
+    // Side railings
+    ctx.strokeStyle = isAncient ? '#451a03' : '#334155';
+    ctx.lineWidth = 2.6;
+    for (const yOff of [7.15, 7.85]) {
+      const ra = this.gridToWorld(startX, yOff);
+      const rb = this.gridToWorld(endX, yOff);
+      ctx.beginPath();
+      ctx.moveTo(ra.x, ra.y - 4);
+      ctx.lineTo(rb.x, rb.y - 4);
+      ctx.stroke();
+    }
+
+    // Stone abutment at shore x = 25.6
+    const abut = this.gridToWorld(25.6, 7.5);
+    ctx.fillStyle = '#78716c';
+    ctx.beginPath();
+    ctx.roundRect(abut.x - 14, abut.y - 10, 28, 20, 4);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawRiver(ctx: CanvasRenderingContext2D, t: number): void {
-    const rTopLeft = this.gridToWorld(26, -18);
-    const rTopRight = this.gridToWorld(MAP_SIZE + 24, -18);
-    const rBotRight = this.gridToWorld(MAP_SIZE + 24, MAP_SIZE + 18);
-    const rBotLeft = this.gridToWorld(26, MAP_SIZE + 18);
+    const rTopLeft = this.gridToWorld(26, -80);
+    const rTopRight = this.gridToWorld(MAP_SIZE + 80, -80);
+    const rBotRight = this.gridToWorld(MAP_SIZE + 80, MAP_SIZE + 80);
+    const rBotLeft = this.gridToWorld(26, MAP_SIZE + 80);
 
     ctx.save();
 
-    // Continuous river water polygon extending well past screen edges
+    // Continuous river water polygon extending infinitely past screen edges
     ctx.beginPath();
     ctx.moveTo(rTopLeft.x, rTopLeft.y);
     ctx.lineTo(rTopRight.x, rTopRight.y);
@@ -659,7 +800,7 @@ export class Town25DRenderer {
       const shiftY = (t * 14) % 512;
       ctx.translate(shiftX, shiftY);
       ctx.fillStyle = this.waterPattern;
-      ctx.fillRect(-3500 - shiftX, -3500 - shiftY, 7000, 7000);
+      ctx.fillRect(-12000 - shiftX, -12000 - shiftY, 24000, 24000);
       ctx.restore();
     } else {
       ctx.fillStyle = '#0ea5e9';
@@ -675,8 +816,8 @@ export class Town25DRenderer {
     ctx.lineTo(rBotLeft.x, rBotLeft.y);
     ctx.stroke();
 
-    const sTop = this.gridToWorld(26.25, -18);
-    const sBot = this.gridToWorld(26.25, MAP_SIZE + 18);
+    const sTop = this.gridToWorld(26.25, -80);
+    const sBot = this.gridToWorld(26.25, MAP_SIZE + 80);
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
     ctx.lineWidth = 14;
     ctx.beginPath();
@@ -687,13 +828,43 @@ export class Town25DRenderer {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    for (let y = -18; y <= MAP_SIZE + 18; y += 1.5) {
+    for (let y = -80; y <= MAP_SIZE + 80; y += 1.5) {
       const wave = Math.sin(t * 2.2 + y * 0.7) * 0.08;
       const fp = this.gridToWorld(26.32 + wave, y);
-      if (y === -18) ctx.moveTo(fp.x, fp.y);
+      if (y === -80) ctx.moveTo(fp.x, fp.y);
       else ctx.lineTo(fp.x, fp.y);
     }
     ctx.stroke();
+
+    // Shoreline rocks & swaying reeds along bank (skip bridge & pier zones)
+    for (let y = 1; y < MAP_SIZE - 1; y += 2) {
+      if ((y >= 6 && y <= 9) || (y >= 15 && y <= 17)) continue;
+      const bp = this.gridToWorld(25.85, y + 0.3);
+      if (y % 4 === 1) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(bp.x, bp.y + 3, 9, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#78716c';
+        ctx.beginPath();
+        ctx.ellipse(bp.x - 2, bp.y, 7, 4.5, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#a8a29e';
+        ctx.beginPath();
+        ctx.ellipse(bp.x + 4, bp.y + 1, 4.5, 3, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const sway = Math.sin(t * 2.2 + y) * 2.5;
+        ctx.strokeStyle = '#3f6212';
+        ctx.lineWidth = 2;
+        for (const ox of [-4, 0, 4]) {
+          ctx.beginPath();
+          ctx.moveTo(bp.x + ox, bp.y + 3);
+          ctx.lineTo(bp.x + ox + sway, bp.y - 10);
+          ctx.stroke();
+        }
+      }
+    }
 
     ctx.restore();
   }
@@ -840,34 +1011,122 @@ export class Town25DRenderer {
   }
 
   private drawPierAndShip(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, nowMs: number): void {
-    // Wooden pier at (25.2, 16)
-    const pierP = this.gridToWorld(25, 16);
+    // Isometric wooden pier on pilings extending into water at (25.4..26.8, 16)
+    const pShore = this.gridToWorld(25.4, 16);
+    const pTip = this.gridToWorld(26.8, 16);
     ctx.save();
-    ctx.fillStyle = '#92400e';
-    ctx.strokeStyle = '#451a03';
-    ctx.lineWidth = 2;
+    for (const px of [25.8, 26.3, 26.8]) {
+      const post = this.gridToWorld(px, 16);
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(post.x - 3, post.y + 4, 6, 12);
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(post.x, post.y + 15, 8, 3.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 22;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.roundRect(pierP.x - 10, pierP.y + 4, 42, 22, 4);
-    ctx.fill();
+    ctx.moveTo(pShore.x, pShore.y);
+    ctx.lineTo(pTip.x, pTip.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#a16207';
+    ctx.lineWidth = 17;
+    ctx.beginPath();
+    ctx.moveTo(pShore.x, pShore.y);
+    ctx.lineTo(pTip.x, pTip.y);
     ctx.stroke();
     ctx.restore();
 
-    let sx = 27.2;
+    let sx = 27.4;
     let sy = 16;
     if (state.ship?.status === 'sailing' && state.ship.returnAt) {
       const frac = 1 - Math.max(0, state.ship.returnAt - nowMs) / 180_000;
       sy = 16 + Math.sin(frac * Math.PI) * 14;
-      sx = 27.5 + Math.sin(frac * Math.PI) * 2;
+      sx = 27.6 + Math.sin(frac * Math.PI) * 2;
     }
 
     const sp = this.gridToWorld(sx, sy);
     const bob = Math.sin(t * 2.4) * 3;
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(sp.x, sp.y + TILE_H * 0.52, 42, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     const shipImg = this.sprites.get('ship');
     if (shipImg) {
       const w = 135;
       const h = (shipImg.height / shipImg.width) * w;
       ctx.drawImage(shipImg, sp.x - w / 2, sp.y + TILE_H * 0.5 - h * 0.72 + bob, w, h);
     }
+  }
+
+  private drawWildDetail(ctx: CanvasRenderingContext2D, gx: number, gy: number, t: number): void {
+    const p = this.gridToWorld(gx, gy);
+    const cx = p.x;
+    const cy = p.y + TILE_H * 0.55;
+    ctx.save();
+    if ((gx + gy) % 2 === 0) {
+      const sway = Math.sin(t * 1.8 + gx) * 1.2;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 3, 12, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#4d7c0f';
+      ctx.beginPath();
+      ctx.arc(cx - 5 + sway, cy - 2, 7, 0, Math.PI * 2);
+      ctx.arc(cx + 5 + sway, cy - 1, 6, 0, Math.PI * 2);
+      ctx.arc(cx + sway, cy - 6, 8, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 3, 10, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#78716c';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 8, 5, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawAtmosphere(ctx: CanvasRenderingContext2D, t: number): void {
+    ctx.save();
+    // 3 soft drifting cloud shadows across the valley
+    for (let i = 0; i < 3; i++) {
+      const cx = (((t * 18 + i * 520) % 2200) - 1100);
+      const cy = 220 + i * 240;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.055)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 170, 68, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(cx + 90, cy + 16, 110, 48, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Small flock of birds gliding over the landscape
+    const fx = (((t * 32) % 2000) - 1000);
+    const fy = 180 + Math.sin(t * 0.4) * 90;
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.65)';
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    for (let b = 0; b < 4; b++) {
+      const bx = fx - b * 22;
+      const by = fy + (b % 2 === 0 ? -b * 8 : b * 7);
+      const flap = Math.sin(t * 9 + b * 1.4) * 3.5;
+      ctx.beginPath();
+      ctx.moveTo(bx - 6, by - flap);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(bx + 6, by - flap);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawTrain(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, nowMs: number, era: EraDef): void {
