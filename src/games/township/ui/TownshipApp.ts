@@ -647,22 +647,62 @@ export class TownshipApp {
       eventsBadge.classList.add('hidden');
     }
 
-    // Mayor quest pill
+    // Interactive Quest / Era Goal Tracker
     const questPill = this.root.querySelector<HTMLElement>('#ts-quest-pill');
     const q = getCurrentMayorQuest(this.state);
     if (questPill) {
-      if (!q) {
-        questPill.classList.add('hidden');
-      } else {
+      if (q) {
         const cur = Math.min(q.target, q.progress(this.state));
         const done = cur >= q.target;
+        const pct = Math.min(100, Math.round((cur / Math.max(1, q.target)) * 100));
         questPill.className = `ts-quest-pill ${done ? 'ready' : ''}`;
         questPill.innerHTML = `
-          <span>🎖️ Kap.${q.chapter}: <strong>${q.title}</strong> (${cur}/${q.target})</span>
-          ${done ? `<button class="btn-mini" id="btn-claim-quest">Vyzvednout +${q.rewardCoins} 🪙 +${q.rewardTcash} 💵</button>` : ''}
+          <div class="quest-info">
+            <span>🎖️ <strong>${q.title}</strong> (${cur}/${q.target})</span>
+            <div class="quest-bar"><div class="quest-bar-fill" style="width:${pct}%"></div></div>
+          </div>
+          ${
+            done
+              ? `<button class="btn-mini" id="btn-claim-quest">Vyzvednout +${q.rewardCoins} 🪙</button>`
+              : `<button class="btn-mini" id="btn-go-quest">Jít na to →</button>`
+          }
         `;
         questPill.querySelector('#btn-claim-quest')?.addEventListener('click', () => {
           this.handleActionResult(claimMayorQuest(this.state, q.id), () => audio.playLevelUp());
+        });
+        questPill.querySelector('#btn-go-quest')?.addEventListener('click', () => {
+          audio.playPop();
+          if (q.id === 'q1_harvest') {
+            this.clearModes();
+            this.brushMode = { type: 'harvest' };
+            this.renderer.setDragActionMode(true);
+            this.updateModeBanner();
+          } else if (q.id === 'q2_heli') {
+            this.openModal({ type: 'helipad' });
+          } else if (q.id === 'q3_train') {
+            this.openModal({ type: 'train' });
+          } else if (q.id === 'q4_match3') {
+            this.openModal({ type: 'match3' });
+          } else if (q.id === 'q5_runner') {
+            this.openModal({ type: 'runner' });
+          } else {
+            this.openModal({ type: 'events' });
+          }
+        });
+      } else {
+        const monStage = this.state.monumentStage ?? 0;
+        const pct = Math.min(100, Math.round((monStage / 3) * 100));
+        questPill.className = `ts-quest-pill ${monStage >= 3 ? 'ready' : ''}`;
+        questPill.innerHTML = `
+          <div class="quest-info">
+            <span>${era.monumentIcon} <strong>Epocha: ${era.monumentName}</strong> (${monStage}/3)</span>
+            <div class="quest-bar"><div class="quest-bar-fill" style="width:${pct}%"></div></div>
+          </div>
+          <button class="btn-mini" id="btn-go-era">Otevřít →</button>
+        `;
+        questPill.querySelector('#btn-go-era')?.addEventListener('click', () => {
+          audio.playPop();
+          this.openModal({ type: 'era' });
         });
       }
     }
@@ -1360,6 +1400,11 @@ export class TownshipApp {
   }
 
   private renderMenuModal(): void {
+    const isStandalone =
+      typeof window !== 'undefined' &&
+      (window.matchMedia('(display-mode: standalone)').matches ||
+        (navigator as unknown as { standalone?: boolean }).standalone === true);
+
     this.modalEl.innerHTML = `
       <div class="ts-modal">
         <div class="modal-head">
@@ -1367,14 +1412,30 @@ export class TownshipApp {
           <button class="modal-close" id="m-close">✕</button>
         </div>
         <div class="barn-list">
+          <button class="btn-secondary" id="menu-move">${ICONS.move} Přesunout budovy na mapě</button>
           <button class="btn-secondary" id="menu-rot">${ICONS.rotate} Otočit 2.5D kameru o 90°</button>
           <button class="btn-secondary" id="menu-save">${ICONS.save} Cloud Save &amp; Záloha</button>
           <button class="btn-secondary" id="menu-mute">${audio.isMuted() ? ICONS.soundOff : ICONS.soundOn} Zvuk: ${audio.isMuted() ? 'Vypnuto' : 'Zapnuto'}</button>
           <button class="btn-secondary" id="menu-hub">${ICONS.home} Zpět na výběr her</button>
         </div>
+        ${
+          !isStandalone
+            ? `<div class="ios-install-box">
+                <strong>📱 Instalace na iPhone (iOS)</strong>
+                <p>Otevři tuto stránku v prohlížeči <strong>Safari</strong> → klepni dole na ikonu <strong>Sdílet</strong> (čtverec se šipkou nahoru) → vyber <strong>Přidat na plochu</strong>.</p>
+              </div>`
+            : ''
+        }
       </div>
     `;
     this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.querySelector('#menu-move')?.addEventListener('click', () => {
+      audio.playPop();
+      this.closeModal();
+      this.clearModes();
+      this.bannerEl.dataset.mode = 'move-pick';
+      this.updateModeBanner();
+    });
     this.modalEl.querySelector('#menu-rot')?.addEventListener('click', () => {
       audio.playPop();
       this.renderer.rotateCamera();
