@@ -63,6 +63,14 @@ const SPRITE_FILES = [
   'africa_canoe',
   'meso_ziggurat',
   'meso_house',
+  'mil_barracks',
+  'mil_watchtower',
+  'mil_armory',
+  'mil_palisade',
+  'spec_town_hall',
+  'spec_mine',
+  'decor_campfire',
+  'decor_well',
 ] as const;
 
 export class Town25DRenderer {
@@ -112,7 +120,7 @@ export class Town25DRenderer {
   private preloadAssets(): void {
     for (const key of SPRITE_FILES) {
       const img = new Image();
-      img.src = `./sprites/${key}.png?v=2`;
+      img.src = `./sprites/${key}.png?v=3`;
       img.onload = () => {
         this.sprites.set(key, img);
       };
@@ -1242,12 +1250,20 @@ export class Town25DRenderer {
       return era.spriteOverrides?.cowshed ?? 'cowshed';
     }
     if (defId === 'cottage') return era.spriteOverrides?.cottage ?? 'cottage';
-    if (defId === 'house' || defId === 'villa' || defId === 'apartment' || defId === 'cafe' || defId === 'school' || defId === 'cinema' || defId === 'hospital') {
+    if (defId === 'house' || defId === 'townhouse' || defId === 'villa' || defId === 'apartment' || defId === 'mansion' || defId === 'cafe' || defId === 'grocery' || defId === 'school' || defId === 'post_office' || defId === 'cinema' || defId === 'fire_station' || defId === 'police_station' || defId === 'hospital' || defId === 'university') {
       return era.spriteOverrides?.house ?? 'house';
     }
     if (defId === 'station') return era.spriteOverrides?.station ?? 'station';
     if (defId === 'helipad') return era.spriteOverrides?.helipad ?? 'helipad';
     if (defId === 'tree') return era.spriteOverrides?.tree ?? 'tree';
+    if (defId === 'barracks' || defId === 'war_camp') return 'mil_barracks';
+    if (defId === 'watchtower') return 'mil_watchtower';
+    if (defId === 'armory' || defId === 'siege_workshop') return 'mil_armory';
+    if (defId === 'palisade' || defId === 'defense_fort' || defId === 'stone_wall' || defId === 'fence') return 'mil_palisade';
+    if (defId === 'town_hall' || defId === 'academy' || defId === 'city_market' || defId === 'house_of_luck' || defId === 'zoo') return 'spec_town_hall';
+    if (defId === 'mine' || defId === 'foundry' || defId === 'laboratory') return 'spec_mine';
+    if (defId === 'campfire' || defId === 'lamp_post') return 'decor_campfire';
+    if (defId === 'well' || defId === 'park') return 'decor_well';
     return 'cottage';
   }
 

@@ -55,6 +55,7 @@ import {
   getBarnUsed,
   getCurrentMayorQuest,
   getFactoryUpgradeCost,
+  getMilitaryPower,
   getPopulation,
   harvestField,
   isRailTile,
@@ -99,7 +100,7 @@ type ActiveModal =
   | { type: 'runner' }
   | { type: 'farmland' }
   | { type: 'era' }
-  | { type: 'shop'; tab: 'farming' | 'factory' | 'town' | 'decor' }
+  | { type: 'shop'; tab: 'farming' | 'factory' | 'town' | 'military' | 'special' | 'decor' }
   | { type: 'expansion'; zoneId: string }
   | { type: 'play_hub' }
   | { type: 'menu' }
@@ -535,6 +536,12 @@ export class TownshipApp {
       this.openModal({ type: 'train' });
     } else if (def.kind === 'barn') {
       this.openModal({ type: 'barn' });
+    } else if (b.defId === 'city_market') {
+      this.openModal({ type: 'market' });
+    } else if (b.defId === 'house_of_luck') {
+      this.openModal({ type: 'events' });
+    } else if (def.kind === 'military') {
+      this.showToast(`${def.icon} ${def.name}: +${def.militaryPowerProvided ?? 0} ⚔️ startovních vojáků`);
     } else if (def.removable) {
       // Allow quick info/demolish for houses/decor if tapped
       this.showToast(`${def.icon} ${def.name} (použij ✋ Přesun pro přesunutí)`);
@@ -791,6 +798,7 @@ export class TownshipApp {
         enemyName: era.enemyName,
         soldierSprite: era.spriteOverrides?.soldier,
         enemySprite: era.spriteOverrides?.enemy,
+        militaryBonus: getMilitaryPower(this.state),
         onWin: (bonusCoins) => {
           const res = recordRunnerWin(this.state);
           if (res.ok && bonusCoins > 0) {
@@ -1363,12 +1371,20 @@ export class TownshipApp {
       return era.spriteOverrides?.cowshed ?? 'cowshed';
     }
     if (defId === 'cottage') return era.spriteOverrides?.cottage ?? 'cottage';
-    if (defId === 'house' || defId === 'villa' || defId === 'apartment' || defId === 'cafe' || defId === 'school' || defId === 'cinema' || defId === 'hospital') {
+    if (defId === 'house' || defId === 'townhouse' || defId === 'villa' || defId === 'apartment' || defId === 'mansion' || defId === 'cafe' || defId === 'grocery' || defId === 'school' || defId === 'post_office' || defId === 'cinema' || defId === 'fire_station' || defId === 'police_station' || defId === 'hospital' || defId === 'university') {
       return era.spriteOverrides?.house ?? 'house';
     }
     if (defId === 'station') return era.spriteOverrides?.station ?? 'station';
     if (defId === 'helipad') return era.spriteOverrides?.helipad ?? 'helipad';
     if (defId === 'tree') return era.spriteOverrides?.tree ?? 'tree';
+    if (defId === 'barracks' || defId === 'war_camp') return 'mil_barracks';
+    if (defId === 'watchtower') return 'mil_watchtower';
+    if (defId === 'armory' || defId === 'siege_workshop') return 'mil_armory';
+    if (defId === 'palisade' || defId === 'defense_fort' || defId === 'stone_wall' || defId === 'fence') return 'mil_palisade';
+    if (defId === 'town_hall' || defId === 'academy' || defId === 'city_market' || defId === 'house_of_luck' || defId === 'zoo') return 'spec_town_hall';
+    if (defId === 'mine' || defId === 'foundry' || defId === 'laboratory') return 'spec_mine';
+    if (defId === 'campfire' || defId === 'lamp_post') return 'decor_campfire';
+    if (defId === 'well' || defId === 'park') return 'decor_well';
     return null;
   }
 
@@ -1476,12 +1492,14 @@ export class TownshipApp {
     });
   }
 
-  private renderShopModal(tab: 'farming' | 'factory' | 'town' | 'decor'): void {
+  private renderShopModal(tab: 'farming' | 'factory' | 'town' | 'military' | 'special' | 'decor'): void {
     const items = Object.values(BUILDINGS).filter((def) => {
       if (def.costCoins === 0 && def.maxCount === 1) return false;
       if (tab === 'farming') return def.kind === 'field' || def.kind === 'animal_farm';
       if (tab === 'factory') return def.kind === 'factory';
       if (tab === 'town') return def.kind === 'house' || def.kind === 'community';
+      if (tab === 'military') return def.kind === 'military';
+      if (tab === 'special') return def.kind === 'special';
       return def.kind === 'decor';
     });
 
@@ -1495,7 +1513,9 @@ export class TownshipApp {
           <button class="tab-btn ${tab === 'farming' ? 'active' : ''}" data-tab="farming">🌾 Farma</button>
           <button class="tab-btn ${tab === 'factory' ? 'active' : ''}" data-tab="factory">🏭 Továrny</button>
           <button class="tab-btn ${tab === 'town' ? 'active' : ''}" data-tab="town">🏘️ Město</button>
-          <button class="tab-btn ${tab === 'decor' ? 'active' : ''}" data-tab="decor">🌳 Dekorace</button>
+          <button class="tab-btn ${tab === 'military' ? 'active' : ''}" data-tab="military">⚔️ Armáda</button>
+          <button class="tab-btn ${tab === 'special' ? 'active' : ''}" data-tab="special">🏛️ Speciální</button>
+          <button class="tab-btn ${tab === 'decor' ? 'active' : ''}" data-tab="decor">🌳 Prvky</button>
         </div>
         <div class="shop-grid">
           ${items
@@ -1513,13 +1533,15 @@ export class TownshipApp {
                 ? `+${def.popProvided} 👥`
                 : def.popCapProvided
                 ? `+${def.popCapProvided} 🏠`
+                : def.militaryPowerProvided
+                ? `+${def.militaryPowerProvided} ⚔️`
                 : '';
               return `
                 <div class="shop-card ${locked || maxed ? 'locked' : ''}">
                   <div class="shop-top">
                     ${
                       spriteKey
-                        ? `<img class="shop-sprite" src="./sprites/${spriteKey}.png" alt="${def.name}" />`
+                        ? `<img class="shop-sprite" src="./sprites/${spriteKey}.png?v=3" alt="${def.name}" />`
                         : `<span class="shop-ico">${def.icon}</span>`
                     }
                     <span class="shop-count">${count}/${def.maxCount}</span>
@@ -1546,7 +1568,7 @@ export class TownshipApp {
     this.modalEl.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         audio.playPop();
-        this.openModal({ type: 'shop', tab: btn.dataset.tab as 'farming' | 'factory' | 'town' | 'decor' });
+        this.openModal({ type: 'shop', tab: btn.dataset.tab as 'farming' | 'factory' | 'town' | 'military' | 'special' | 'decor' });
       });
     });
     this.modalEl.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((btn) => {

@@ -71,6 +71,17 @@ export function getPopulation(state: TownshipState): { current: number; cap: num
   return { current, cap };
 }
 
+export function getMilitaryPower(state: TownshipState): number {
+  let power = 0;
+  for (const b of state.buildings) {
+    const def = BUILDINGS[b.defId];
+    if (def?.militaryPowerProvided) {
+      power += def.militaryPowerProvided;
+    }
+  }
+  return power;
+}
+
 export function getBarnUpgradeCost(upgradeLevel: number): { nail: number; hammer: number; paint: number } {
   const amt = upgradeLevel + 1;
   return { nail: amt, hammer: amt, paint: amt };

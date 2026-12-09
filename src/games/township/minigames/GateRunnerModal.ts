@@ -84,6 +84,7 @@ export interface RunnerOptions {
   enemyName: string;
   soldierSprite?: string;
   enemySprite?: string;
+  militaryBonus?: number;
   onWin: (bonusCoins: number) => void;
   onClose: () => void;
 }
@@ -112,7 +113,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const LANE_RIGHT = W - 48;
 
   let mode: 'attack' | 'defense' = 'attack';
-  let squad = 4 + Math.floor(opts.stage / 2);
+  let squad = 4 + Math.floor(opts.stage / 2) + (opts.militaryBonus ?? 0);
   let playerX = W / 2;
   let targetX = W / 2;
   let fireTimer = 0;

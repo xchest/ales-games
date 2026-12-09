@@ -49,6 +49,14 @@ OBJECTS = [
     "ui_battle",
     "ui_farmland",
     "ui_coin",
+    "mil_barracks",
+    "mil_watchtower",
+    "mil_armory",
+    "mil_palisade",
+    "spec_town_hall",
+    "spec_mine",
+    "decor_campfire",
+    "decor_well",
 ]
 
 INNER_WHITE_OBJECTS = {
@@ -61,6 +69,9 @@ INNER_WHITE_OBJECTS = {
     "africa_corral",
     "africa_canoe",
     "africa_caravan",
+    "mil_watchtower",
+    "mil_armory",
+    "decor_well",
 }
 
 
