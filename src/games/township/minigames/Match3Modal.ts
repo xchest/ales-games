@@ -379,6 +379,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): ()
     if (expedition) {
       refillSeed = 1711;
       orbTarget = 1;
+      chainTarget = 1;
       const stoneBoard = [
         [2, 1, 2, 3, 0, 1],
         [0, 0, 2, 0, 2, 3],
@@ -388,9 +389,9 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): ()
         [2, 1, 0, 1, 2, 3],
       ];
       for (const [r, row] of stoneBoard.entries()) {
-        grid[r] = row.map((kind) => kind === -3
+        grid[r] = row.map((kind, c) => kind === -3
           ? { kind, special: 'none', orbColor: 1 }
-          : { kind, special: 'none' });
+          : { kind, special: 'none', chained: r === 1 && c === 1 });
       }
       return;
     }
@@ -1480,6 +1481,9 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): ()
     }
 
     const toolPrompt = activeTool ? TOOL_PROMPTS[activeTool] : shuffling ? 'Míchám kameny…' : '';
+    const expeditionPrompt = remChains > 0
+      ? 'Zamčený jantar uvolníš, když ho spojíš s dalšími jantary.'
+      : 'Rubínovou kouli uvolní shoda rubínů vedle ní.';
     const selectedCell = selected ? grid[selected.r]?.[selected.c] : null;
     const activeSpecialTip =
       selectedCell && selectedCell.special !== 'none'
@@ -1511,7 +1515,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): ()
             </div>
           </div>
 
-          ${expedition ? `<p class="expedition-match-note" role="status">${toolPrompt || 'Spoj tři kameny. Rubínovou kouli uvolní shoda rubínů vedle ní.'}<span class="expedition-key-hint"> <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> pohyb · <kbd>Enter</kbd> výběr</span></p>` : ''}
+          ${expedition ? `<p class="expedition-match-note" role="status">${toolPrompt || expeditionPrompt}<span class="expedition-key-hint"> <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> pohyb · <kbd>Enter</kbd> výběr</span></p>` : ''}
           <div class="m3-board-wrap">
             ${comboCount > 1 ? `<div class="m3-combo-banner">COMBO ×${comboCount}!</div>` : ''}
             ${reshuffleBanner ? `<div class="m3-reshuffle-banner">${reshuffleBanner}</div>` : ''}

@@ -94,7 +94,27 @@ async function run() {
       }
     }
 
-    // 3. Tower Defense (#defense) on Desktop (1280x800) & Mobile (390x844)
+    // 3. First expedition on iPhone SE (375x667)
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto(`${BASE_URL}?expedition=1#township`, { waitUntil: 'networkidle' });
+    await page.locator('#ts-expedition').click();
+    const lockedStone = page.locator('.m3-chained');
+    await lockedStone.waitFor();
+    assert.equal(await lockedStone.count(), 1);
+    assert.ok(await lockedStone.locator('.m3-padlock svg').isVisible());
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, 'expedition_padlock.png') });
+    await lockedStone.click();
+    assert.equal(await lockedStone.getAttribute('aria-pressed'), 'false');
+
+    await page.locator('.m3-cell[data-r="1"][data-c="2"]').click();
+    await page.locator('.m3-cell[data-r="2"][data-c="2"]').click();
+    await lockedStone.waitFor({ state: 'detached' });
+    await page.locator('#m3-board[aria-busy="false"]').waitFor();
+    await page.locator('.m3-cell[data-r="4"][data-c="1"]').click();
+    await page.locator('.m3-cell[data-r="5"][data-c="1"]').click();
+    await page.getByRole('button', { name: 'Vyrazit s lovci', exact: true }).waitFor();
+
+    // 4. Tower Defense (#defense) on Desktop (1280x800) & Mobile (390x844)
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${BASE_URL}?td=1#defense`, { waitUntil: 'networkidle' });
     await page.locator('#td-gold').waitFor({ timeout: 5000 });
@@ -125,7 +145,7 @@ async function run() {
     await page.screenshot({ path: path.join(ARTIFACT_DIR, 'defense_mobile.png') });
 
     assert.equal(errors.length, 0, `Unexpected runtime errors: ${errors.join('; ')}`);
-    console.log('E2E_HEADLESS_PASS: splash + match3 (375x667, 390x844) + tower-defense (1280x800, 390x844), 0 errors');
+    console.log('E2E_HEADLESS_PASS: splash + match3 (375x667, 390x844) + first expedition padlock + tower-defense (1280x800, 390x844), 0 errors');
   } finally {
     if (browser) await browser.close();
     if (process.platform === 'win32' && server.pid) {
