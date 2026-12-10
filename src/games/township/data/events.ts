@@ -3,6 +3,8 @@ import type { TownshipState } from '../state/types.ts';
 export interface MayorQuestDef {
   id: string;
   chapter: number;
+  minEra?: number;
+  action: 'harvest' | 'helipad' | 'match3' | 'train' | 'runner' | 'events' | 'ship';
   title: string;
   description: string;
   target: number;
@@ -15,6 +17,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q1_harvest',
     chapter: 1,
+    action: 'harvest',
     title: 'První sklizeň',
     description: 'Skliď alespoň 3 políčka plodin.',
     target: 3,
@@ -25,6 +28,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q2_heli',
     chapter: 1,
+    action: 'helipad',
     title: 'První zásilka',
     description: 'Splň 1 zakázku vrtulníkem.',
     target: 1,
@@ -35,16 +39,19 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q3_match3',
     chapter: 1,
+    action: 'match3',
     title: 'Skládání kostiček',
-    description: 'Dokonči 1. úroveň v minihře Kostičky.',
-    target: 2,
+    description: 'Dokonči jednu desku Kostiček. Započítají se i zásoby pro lovce.',
+    target: 1,
     rewardCoins: 90,
     rewardTcash: 4,
-    progress: (s) => s.match3Level,
+    progress: (s) => s.match3Level > 1 || (s.palisadeExpedition ?? 0) >= 1 ? 1 : 0,
   },
   {
     id: 'q4_train',
     chapter: 2,
+    minEra: 1,
+    action: 'train',
     title: 'Železniční spojení',
     description: 'Vyprav 1 nákladní vlak.',
     target: 1,
@@ -55,16 +62,18 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q5_runner',
     chapter: 2,
+    action: 'runner',
     title: 'Obrana hranic',
-    description: 'Dokonči 1. vlnu v minihře Vojáci & Brány.',
-    target: 2,
+    description: 'Dokonči první vlnu Vojáků nebo výpravu za dřevem na palisádu.',
+    target: 1,
     rewardCoins: 120,
     rewardTcash: 4,
-    progress: (s) => s.runnerStage,
+    progress: (s) => s.runnerStage > 1 || (s.palisadeExpedition ?? 0) >= 2 ? 1 : 0,
   },
   {
     id: 'q6_level3',
     chapter: 2,
+    action: 'events',
     title: 'Rostoucí město',
     description: 'Dosáhni úrovně města 3.',
     target: 3,
@@ -75,6 +84,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q7_orders5',
     chapter: 3,
+    action: 'helipad',
     title: 'Letecký most',
     description: 'Splň celkem 5 zakázek vrtulníkem.',
     target: 5,
@@ -85,6 +95,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q8_match3_4',
     chapter: 3,
+    action: 'match3',
     title: 'Mistr kostiček',
     description: 'Postup na úroveň 4 v Kostičkách.',
     target: 4,
@@ -95,6 +106,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q9_runner_4',
     chapter: 3,
+    action: 'runner',
     title: 'Velitel jednotky',
     description: 'Postup na vlnu 4 ve hře Vojáci & Brány.',
     target: 4,
@@ -105,6 +117,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q10_level5',
     chapter: 4,
+    action: 'events',
     title: 'Metropole Alešov',
     description: 'Dosáhni úrovně města 5.',
     target: 5,
@@ -115,6 +128,8 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q11_ship1',
     chapter: 4,
+    minEra: 1,
+    action: 'ship',
     title: 'Námořní obchod',
     description: 'Vyprav 1 nákladní loď z přístavu.',
     target: 1,
@@ -125,6 +140,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q12_harvest25',
     chapter: 4,
+    action: 'harvest',
     title: 'Zlaté lány',
     description: 'Skliď celkem 25 políček plodin.',
     target: 25,
@@ -135,6 +151,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q13_trains5',
     chapter: 5,
+    action: 'train',
     title: 'Železniční magnát',
     description: 'Vyprav celkem 5 nákladních vlaků.',
     target: 5,
@@ -145,6 +162,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q14_match3_7',
     chapter: 5,
+    action: 'match3',
     title: 'Velmistr kostiček',
     description: 'Postup na úroveň 7 v Kostičkách.',
     target: 7,
@@ -155,6 +173,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q15_runner_7',
     chapter: 6,
+    action: 'runner',
     title: 'Generál hranic',
     description: 'Postup na vlnu 7 ve hře Vojáci & Brány.',
     target: 7,
@@ -165,6 +184,7 @@ export const MAYOR_QUESTS: MayorQuestDef[] = [
   {
     id: 'q16_level8',
     chapter: 6,
+    action: 'events',
     title: 'Království Alešov',
     description: 'Dosáhni úrovně města 8.',
     target: 8,

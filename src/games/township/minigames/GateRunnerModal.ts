@@ -20,6 +20,7 @@ interface EnemyWave {
   hp: number;
   maxHp: number;
   isBoss: boolean;
+  trailBeast?: boolean;
   flashUntil: number;
 }
 
@@ -78,6 +79,12 @@ interface FloatingMsg {
 }
 
 export interface RunnerOptions {
+  expedition?: boolean;
+  missionName?: string;
+  missionArt?: string;
+  onStart?: () => void;
+  onLoss?: () => void;
+  onContinue?: () => void;
   stage: number;
   eraName: string;
   unitName: string;
@@ -85,7 +92,7 @@ export interface RunnerOptions {
   soldierSprite?: string;
   enemySprite?: string;
   militaryBonus?: number;
-  onWin: (bonusCoins: number) => void;
+  onWin: (bonusCoins: number, survivors: number) => string | void;
   onClose: () => void;
 }
 
@@ -106,15 +113,31 @@ const REWARD_ICONS: Record<RewardKind, string> = {
   reinforce: '➕',
 };
 
-export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions): void {
+export function expeditionTraining(power: number) {
+  const reinforcements = Math.min(18, Math.max(0, power));
+  return {
+    reinforcements,
+    startingSquad: 6 + reinforcements,
+    spearDamage: 1 + Math.min(2, Math.floor(reinforcements / 3)),
+  };
+}
+
+export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions): () => void {
+  const expedition = opts.expedition;
   const W = 460;
   const H = 560;
   const LANE_LEFT = 48;
   const LANE_RIGHT = W - 48;
 
-  const milBonus = Math.min(18, Math.max(0, opts.militaryBonus ?? 0));
+  const training = expeditionTraining(opts.militaryBonus ?? 0);
+  const milBonus = training.reinforcements;
   let mode: 'attack' | 'defense' = 'attack';
-  let squad = 4 + Math.floor(opts.stage / 2) + milBonus;
+  const startingSquad = expedition ? training.startingSquad : 4 + Math.floor(opts.stage / 2) + milBonus;
+  const expeditionDepth = Math.max(0, opts.stage - 1);
+  const trailBeastHp = 11 + 3 * expeditionDepth;
+  const guardianHp = 18 + 6 * expeditionDepth;
+  const spearDamage = training.spearDamage;
+  let squad = startingSquad;
   let playerX = W / 2;
   let targetX = W / 2;
   let fireTimer = 0;
@@ -122,8 +145,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   let shakeTimer = 0;
   let distance = 0;
   const gateRows = 6 + Math.min(2, Math.floor(opts.stage / 2));
-  const totalDistance = (gateRows + 1) * 290 + 110;
-  let gameState: 'playing' | 'won' | 'lost' = 'playing';
+  const totalDistance = expedition ? 400 : (gateRows + 1) * 290 + 110;
+  let gameState: 'ready' | 'playing' | 'won' | 'lost' = expedition ? 'ready' : 'playing';
+  let expeditionRoute: GateObj['side'] | undefined;
   let rafId = 0;
   let lastTime = performance.now();
 
@@ -133,6 +157,18 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   let freezeTimer = 0;
   let bonusCoins = 0;
   let bossSpawnTimer = 0;
+  let chargeClock = 0;
+  let chargeX: number | null = null;
+  let chargeTrail = 0;
+  let chargeTrailX = 0;
+  let counterWindow = 0;
+  let guardianInArena = false;
+  const guardianName = opts.missionName ? opts.enemyName : 'Strážce stezky';
+  let victoryPause = 0;
+  let victorySummary = '';
+  const chargeWarning = Math.max(0.9, 1.4 - 0.1 * expeditionDepth);
+  const chargeWidth = 45;
+  const chargeTravelTime = 0.32;
 
   const bullets: Bullet[] = [];
   const gates: GateObj[] = [];
@@ -149,11 +185,20 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     im.src = src;
     return im;
   };
-  const soldierImg = loadImg(`./sprites/${opts.soldierSprite ?? 'soldier_blue'}.png`);
-  const enemyImg = loadImg(`./sprites/${opts.enemySprite ?? 'enemy_red'}.png`);
-  const bossImg = loadImg('./sprites/boss_red.png');
+  const art = './minigames/';
+  const soldierImg = loadImg(expedition || !opts.soldierSprite ? `${art}hunter.webp` : `./sprites/${opts.soldierSprite}.png`);
+  const enemyImg = loadImg(expedition || !opts.enemySprite ? `${art}bandit.webp` : `./sprites/${opts.enemySprite}.png`);
+  const beastImg = loadImg(`${art}sabertooth.webp`);
+  const bossImg = expedition ? (opts.missionName ? enemyImg : beastImg) : loadImg('./sprites/boss_red.png');
+  const trailImg = expedition ? loadImg(`${art}forest-trail.webp`) : null;
+  const missionImg = opts.missionArt ? loadImg(opts.missionArt) : null;
+  const routeHint = opts.missionName && opts.stage >= 2
+    ? 'Vlevo projdeš k posilám přes hlídku. Vpravo je bedna a šelma.'
+    : 'Vlevo jsou posily, vpravo bedna a šelma.';
+  const coinImg = loadImg(`${art}coin.webp`);
+  const coinIcon = `<img src="${art}coin.webp" class="minigame-coin" alt="mincí">`;
   const treeImg = loadImg('./sprites/africa_baobab.png');
-  const crateImg = loadImg('./sprites/m3_crate.png');
+  const crateImg = loadImg(`${art}chest.webp`);
   const terrainImg = loadImg('./sprites/savanna_tile.jpg');
   let terrainPat: CanvasPattern | null = null;
   terrainImg.onload = () => {
@@ -161,7 +206,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   };
 
   function addFloatingMsg(x: number, y: number, text: string, color = '#fef08a'): void {
-    floatMsgs.push({ x, y, text, color, life: 1.15, maxLife: 1.15 });
+    const duration = expedition ? 1.55 : 1.15;
+    floatMsgs.push({ x, y, text, color, life: duration, maxLife: duration });
   }
 
   function spawnParticles(x: number, y: number, color: string, count = 10, size = 3.5): void {
@@ -227,10 +273,40 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
     weapon = 'basic';
     weaponTimer = 0;
-    shield = mode === 'defense' ? 1 : 0;
+    shield = expedition || mode === 'defense' ? 1 : 0;
     freezeTimer = 0;
     bonusCoins = 0;
     bossSpawnTimer = 0;
+    chargeClock = 0;
+    chargeX = null;
+    chargeTrail = 0;
+    chargeTrailX = 0;
+    counterWindow = 0;
+    guardianInArena = false;
+    victoryPause = 0;
+
+    expeditionRoute = undefined;
+    victorySummary = '';
+    if (expedition) {
+      gates.push(
+        { y: 272, side: 'left', op: 'add', val: 2, hit: false, moving: false, phase: 0 },
+        { y: 272, side: 'right', op: 'add', val: 0, hit: false, moving: false, phase: 0 },
+      );
+      crates.push({ x: 326, y: 134, hp: 3, maxHp: 3, reward: 'rapid', flashUntil: 0 });
+      enemies.push(
+        { x: 328, y: 87, hp: trailBeastHp, maxHp: trailBeastHp, isBoss: false, trailBeast: true, flashUntil: 0 },
+        { x: W / 2, y: -265, hp: guardianHp, maxHp: guardianHp, isBoss: true, flashUntil: 0 },
+      );
+      if (opts.missionName && opts.stage >= 2) {
+        const patrolHp = 8 + 4 * expeditionDepth;
+        enemies.push({ x: 90, y: 58, hp: patrolHp, maxHp: patrolHp, isBoss: false, flashUntil: 0 });
+      }
+      if (opts.missionName && opts.stage >= 3) {
+        const patrolHp = 10 + 3 * expeditionDepth;
+        enemies.push({ x: W / 2, y: -82, hp: patrolHp, maxHp: patrolHp, isBoss: false, flashUntil: 0 });
+      }
+      return;
+    }
 
     const crateRewards: RewardKind[] = ['spread', 'rapid', 'rocket', 'shield', 'freeze', 'gold', 'reinforce'];
     const pickupPool: PickupKind[] = ['gold', 'shield', 'freeze', 'reinforce'];
@@ -345,39 +421,98 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
   container.classList.remove('hidden');
   container.innerHTML = `
-    <div class="ts-modal runner-modal ts-modal-fullscreen">
+    <div class="ts-modal runner-modal minigame-modal ts-modal-fullscreen ${expedition ? 'expedition-runner' : ''}">
       <div class="modal-head">
-        <h3>⚔️ ${opts.unitName} — Vlna ${opts.stage}</h3>
-        <button class="modal-close" id="run-close">✕</button>
+        <h3>Vojáci <small>${expedition ? opts.missionName ?? 'Stezka pro dřevo' : `${opts.unitName} · Vlna ${opts.stage}`}</small></h3>
+        <div class="m3-head-actions">
+          ${expedition ? '<button class="m3-rules-button m3-help-trigger" id="run-help-open" type="button" aria-label="Nápověda k Vojákům" aria-haspopup="dialog">?</button>' : ''}
+          <button class="modal-close" id="run-close" aria-label="Zavřít výpravu">×</button>
+        </div>
       </div>
-      <div class="shop-tabs" style="margin-bottom:8px">
-        <button class="tab-btn active" id="mode-atk">⚔️ Útok</button>
-        <button class="tab-btn" id="mode-def">🛡️ Obrana</button>
-        <span class="muted" style="align-self:center;font-size:11px">vs ${opts.enemyName}</span>
+      <div class="runner-hud">
+        <div class="runner-status-bar" id="run-status-bar"></div>
+        ${expedition ? '<div id="run-cue" class="runner-cue" role="status"></div>' : ''}
       </div>
-      <div class="runner-status-bar" id="run-status-bar"></div>
-      <canvas id="run-canvas" width="${W}" height="${H}" class="runner-canvas"></canvas>
+      <div class="runner-stage">
+        <canvas id="run-canvas" width="${W}" height="${H}" class="runner-canvas" aria-label="${expedition ? routeHint : 'Bojiště'}"></canvas>
+        ${expedition ? '<button class="btn-primary expedition-start" id="run-start">Vyrazit na stezku <span aria-hidden="true">→</span></button>' : ''}
+      </div>
+      <div class="runner-controls" role="group" aria-label="Ovládání oddílu">
+        <button class="runner-steer" id="run-left" aria-label="Pohyb doleva"><span aria-hidden="true">←</span></button>
+        <button class="tab-btn runner-mode active" id="mode-atk" aria-pressed="true"><img class="runner-action-icon" src="${art}arrow.webp" alt="">Útok ${expedition ? '<kbd>1</kbd>' : ''}</button>
+        <button class="tab-btn runner-mode" id="mode-def" aria-pressed="false"><span class="runner-action-icon runner-action-shield" aria-hidden="true"></span>Obrana ${expedition ? '<kbd>2</kbd>' : ''}</button>
+        <button class="runner-steer" id="run-right" aria-label="Pohyb doprava"><span aria-hidden="true">→</span></button>
+      </div>
       <div id="run-footer" class="runner-footer">
-        <span class="muted">Táhni myší/prstem nebo A/D • Rozbíjej bedny, sbírej zbraně a vyhýbej se pastím!</span>
+        ${expedition ? `<span>Táhni po stezce nebo podrž šipku. ${routeHint}</span>` : '<span>Táhni po stezce, podrž šipku nebo použij A / D.</span>'}
       </div>
     </div>
+    ${expedition ? `
+      <dialog class="m3-rules" id="run-help" aria-labelledby="run-help-title">
+        <header><span>Výprava pozastavena</span><h3 id="run-help-title">Jak vést oddíl</h3></header>
+        <div class="m3-rules-content" tabindex="0">
+          <p>Táhni po stezce nebo podrž šipku. ${routeHint}</p>
+          <dl>
+            <div><dt>Červený pruh · výpad</dt><dd>Uhni mimo pruh. Když to nestihneš, přepni na Obranu tlačítkem nebo klávesou 2. Štít zachytí jeden zásah.</dd></div>
+            <div><dt>Zlatá záře · odkrytý bok</dt><dd>Po výpadu se vrať proti strážci a přepni na Útok tlačítkem nebo klávesou 1. Oddíl hází oštěpy automaticky.</dd></div>
+            <div><dt>Výcvik</dt><dd>Kasárna posílí oddíl a oštěpy. U placených výprav záleží množství kořisti i na tom, kolik lovců se vrátí.</dd></div>
+          </dl>
+        </div>
+        <form method="dialog"><button class="m3-rules-resume" autofocus>Zpět k výpravě</button></form>
+      </dialog>
+    ` : ''}
   `;
 
   const canvas = container.querySelector<HTMLCanvasElement>('#run-canvas')!;
   const ctx = canvas.getContext('2d')!;
+  const missionEdge = ctx.createLinearGradient(0, 0, 0, 250);
+  missionEdge.addColorStop(0, '#000');
+  missionEdge.addColorStop(0.38, '#000');
+  missionEdge.addColorStop(1, '#0000');
   const footer = container.querySelector<HTMLElement>('#run-footer')!;
   const statusBar = container.querySelector<HTMLElement>('#run-status-bar')!;
+  const stageEl = canvas.parentElement!;
+  const cue = container.querySelector<HTMLElement>('#run-cue');
+  const helpDialog = container.querySelector<HTMLDialogElement>('#run-help');
+  container.querySelector('#run-help-open')?.addEventListener('click', () => {
+    clearInput();
+    helpDialog?.showModal();
+  });
+  const heldPointers = new Map<number, number>();
+  const expeditionHelp = footer.innerHTML;
+  container.querySelector('#run-start')?.addEventListener('click', (e) => {
+    (e.currentTarget as HTMLButtonElement).remove();
+    opts.onStart?.();
+    gameState = 'playing';
+  });
 
   function updateStatusBar(): void {
-    const wLabel = weapon === 'basic' ? WEAPON_LABELS.basic : `${WEAPON_LABELS[weapon]} (${Math.ceil(weaponTimer)}s)`;
-    const defText =
-      freezeTimer > 0
-        ? `❄️ ${Math.ceil(freezeTimer)}s • 🛡️ ${shield}`
-        : `🛡️ Štít: ${shield}`;
+    if (expedition) {
+      statusBar.innerHTML = `
+        <span class="runner-pill runner-squad"><strong>${squad}</strong> lovců</span>
+        <span class="runner-pill">${shield ? (mode === 'defense' ? 'Krytí zapnuto' : 'Štít připraven') : 'Štít spotřebován'}</span>
+        ${milBonus ? `<span class="runner-pill runner-upgrade">Výcvik +${milBonus} · zásah ${spearDamage}×</span>` : ''}
+        ${weapon === 'rapid' ? '<span class="runner-pill runner-upgrade">Rychlopalba z bedny</span>' : ''}
+      `;
+      const message = gameState === 'won' ? `${guardianName} poražen`
+        : chargeX !== null || chargeTrail > 0 ? 'Výpad · uhni nebo se kryj'
+        : counterWindow > 0 ? 'Odkrytý bok · zaútoč'
+        : guardianInArena && gameState === 'playing' ? 'Strážce se kryje'
+        : '';
+      if (cue && message !== cue.textContent) {
+        cue.textContent = message;
+        cue.classList.toggle('expedition-danger', gameState === 'playing' && (chargeX !== null || chargeTrail > 0));
+        cue.classList.toggle('expedition-counter', counterWindow > 0 && gameState === 'playing');
+        cue.classList.toggle('is-victory', gameState === 'won');
+      }
+      return;
+    }
+    const wLabel = weapon === 'basic' ? 'Kopí' : `${WEAPON_LABELS[weapon]} (${Math.ceil(weaponTimer)} s)`;
     statusBar.innerHTML = `
-      <span class="runner-pill ${weapon !== 'basic' ? 'active-gold' : ''}">${wLabel}</span>
-      <span class="runner-pill ${freezeTimer > 0 ? 'active-ice' : ''}">${defText}</span>
-      <span class="runner-pill active-gold">🪙 +${bonusCoins}</span>
+      <span class="runner-pill runner-squad"><strong>${squad}</strong> v oddílu</span>
+      <span class="runner-pill">${wLabel}</span>
+      <span class="runner-pill">Štít <strong>${shield}</strong>${freezeTimer > 0 ? ` · Mrazení ${Math.ceil(freezeTimer)} s` : ''}</span>
+      <span class="runner-pill runner-loot"><strong>+${bonusCoins}</strong> ${coinIcon}</span>
     `;
   }
 
@@ -385,6 +520,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     cancelAnimationFrame(rafId);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', clearInput);
   }
 
   function closeModal(): void {
@@ -396,29 +532,66 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const btnAtk = container.querySelector<HTMLButtonElement>('#mode-atk');
   const btnDef = container.querySelector<HTMLButtonElement>('#mode-def');
   btnAtk?.addEventListener('click', () => {
-    if (distance > 15) return;
+    if (!expedition && distance > 15) return;
     mode = 'attack';
     btnAtk.classList.add('active');
+    btnAtk.setAttribute('aria-pressed', 'true');
     btnDef?.classList.remove('active');
+    btnDef?.setAttribute('aria-pressed', 'false');
+    updateStatusBar();
   });
   btnDef?.addEventListener('click', () => {
-    if (distance > 15) return;
+    if (!expedition && distance > 15) return;
     mode = 'defense';
     btnDef.classList.add('active');
+    btnDef.setAttribute('aria-pressed', 'true');
     btnAtk?.classList.remove('active');
-    squad = Math.max(squad, 5 + Math.floor(opts.stage / 2) + milBonus);
-    shield = Math.max(shield, 1);
+    btnAtk?.setAttribute('aria-pressed', 'false');
+    if (!expedition) {
+      squad = Math.max(squad, 5 + Math.floor(opts.stage / 2) + milBonus);
+      shield = Math.max(shield, 1);
+    }
     updateStatusBar();
   });
 
-  const onKeyDown = (e: KeyboardEvent) => keys.add(e.key.toLowerCase());
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (helpDialog?.open) return;
+    if (expedition && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (!e.repeat && e.key === '1') btnAtk?.click();
+      if (!e.repeat && e.key === '2') btnDef?.click();
+      if (gameState === 'playing' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) e.preventDefault();
+    }
+    keys.add(e.key.toLowerCase());
+  };
   const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
 
   let dragging = false;
+  function clearInput(): void {
+    keys.clear();
+    heldPointers.clear();
+    dragging = false;
+  }
+  window.addEventListener('blur', clearInput);
+
+  for (const [id, direction] of [['run-left', -1], ['run-right', 1]] as const) {
+    const button = container.querySelector<HTMLButtonElement>(`#${id}`)!;
+    button.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || gameState !== 'playing') return;
+      button.setPointerCapture(event.pointerId);
+      heldPointers.set(event.pointerId, direction);
+      targetX += direction * 24;
+    });
+    button.addEventListener('lostpointercapture', (event) => heldPointers.delete(event.pointerId));
+    button.addEventListener('click', (event) => {
+      if (event.detail === 0 && gameState === 'playing') targetX += direction * 42;
+    });
+  }
+
   canvas.addEventListener('pointerdown', (e) => {
     dragging = true;
+    canvas.setPointerCapture(e.pointerId);
     const rect = canvas.getBoundingClientRect();
     targetX = ((e.clientX - rect.left) / rect.width) * W;
   });
@@ -431,6 +604,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     dragging = false;
   });
 
+  canvas.addEventListener('lostpointercapture', () => { dragging = false; });
+
   function formatGate(g: GateObj): string {
     if (g.op === 'add') return `+${g.val}`;
     if (g.op === 'mul') return `×${g.val}`;
@@ -439,23 +614,27 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   }
 
   function damageSquad(loss: number, hitX: number, hitY: number): void {
-    if (shield > 0) {
+    if (gameState !== 'playing') return;
+    if (shield > 0 && (!expedition || mode === 'defense')) {
       shield -= 1;
       spawnParticles(playerX, H - 72, '#38bdf8', 14, 4);
-      addFloatingMsg(hitX, hitY - 12, '🛡️ Štít pohlcen!', '#38bdf8');
+      addFloatingMsg(hitX, hitY - 12, expedition ? 'Štít zachytil výpad' : '🛡️ Štít pohlcen!', '#38bdf8');
       shakeTimer = 0.12;
       audio.playPop();
       updateStatusBar();
       return;
     }
-    squad -= loss;
+    squad = Math.max(0, squad - loss);
     spawnParticles(playerX, H - 62, '#ef4444', 14, 4);
-    addFloatingMsg(hitX, hitY - 12, `-${loss} vojáků`, '#fca5a5');
-    shakeTimer = 0.22;
+    addFloatingMsg(hitX, hitY - 12, expedition ? `−${loss} lovci` : `-${loss} vojáků`, '#fca5a5');
+    shakeTimer = expedition ? 0.08 : 0.22;
+    updateStatusBar();
     audio.playError();
     if (squad <= 0) {
-      squad = 0;
       gameState = 'lost';
+      chargeX = null;
+      counterWindow = 0;
+      updateStatusBar();
       showResultButtons(false);
     }
   }
@@ -519,42 +698,91 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   }
 
   function winGame(): void {
+    if (gameState !== 'playing') return;
     gameState = 'won';
+    chargeX = null;
+    counterWindow = 0;
+    if (expedition) {
+      victoryPause = 0.8;
+      addFloatingMsg(W / 2, 135, 'Stezka je volná', '#ffe4a8');
+      updateStatusBar();
+    }
     audio.playLevelUp();
-    opts.onWin(bonusCoins);
-    showResultButtons(true);
+    victorySummary = opts.onWin(bonusCoins, squad) ?? '';
+    if (!expedition) showResultButtons(true);
   }
 
   function showResultButtons(won: boolean): void {
+    if (!won) opts.onLoss?.();
+    if (expedition) {
+      const result = document.createElement('div');
+      result.className = 'expedition-runner-result';
+      if (opts.missionName) {
+        const heading = document.createElement('h4');
+        heading.textContent = won ? `${opts.enemyName} poražen` : 'Oddíl se nevrátil';
+        const summary = document.createElement('p');
+        summary.textContent = won ? victorySummary : 'Zaplacená mzda zůstává utracená.';
+        const done = document.createElement('button');
+        done.className = 'btn-primary';
+        done.id = 'run-done';
+        done.textContent = 'Zpět k výpravám';
+        done.addEventListener('click', () => opts.onContinue?.());
+        result.append(heading, summary, done);
+        stageEl.append(result);
+        done.focus({ preventScroll: true });
+        return;
+      }
+      result.innerHTML = won
+        ? `<h4>Strážce stezky poražen</h4><p>Do osady se vrací ${squad} lovců se dřevem pro palisádu.</p><button class="btn-primary" id="run-done">Postavit palisádu</button>`
+        : '<h4>Lovci se ze stezky nevrátili</h4><button class="btn-primary" id="run-retry">Zkusit výpravu znovu</button>';
+      stageEl.append(result);
+      result.querySelector('#run-done')?.addEventListener('click', () => opts.onContinue?.());
+      result.querySelector('#run-retry')?.addEventListener('click', () => {
+        result.remove();
+        restart();
+      });
+      result.querySelector('button')?.focus({ preventScroll: true });
+      return;
+    }
     footer.innerHTML = won
-      ? `<div class="m3-result win"><strong>🏆 Vlna ${opts.stage} dobyta!${bonusCoins > 0 ? ` (+${bonusCoins} 🪙 bonus)` : ''}</strong><button class="btn-primary btn-sm" id="run-done">Zpět do města</button></div>`
-      : `<div class="m3-result lose"><strong>💀 Jednotka padla!</strong><button class="btn-secondary btn-sm" id="run-retry">Zkusit znovu</button></div>`;
+      ? `<div class="m3-result win"><strong>Vlna ${opts.stage} dobyta!${bonusCoins > 0 ? ` (+${bonusCoins} ${coinIcon})` : ''}</strong><button class="btn-primary btn-sm" id="run-done">Zpět do města</button></div>`
+      : `<div class="m3-result lose"><strong>Jednotka padla!</strong><button class="btn-secondary btn-sm" id="run-retry">Zkusit znovu</button></div>`;
 
     footer.querySelector('#run-done')?.addEventListener('click', closeModal);
-    footer.querySelector('#run-retry')?.addEventListener('click', () => {
-      squad = 4 + Math.floor(opts.stage / 2) + milBonus;
-      weapon = 'basic';
-      weaponTimer = 0;
-      shield = mode === 'defense' ? 1 : 0;
-      freezeTimer = 0;
-      bonusCoins = 0;
-      playerX = W / 2;
-      targetX = W / 2;
-      distance = 0;
-      gameState = 'playing';
-      footer.innerHTML = `<span class="muted">Táhni myší/prstem nebo A/D • Rozbíjej bedny, sbírej zbraně a vyhýbej se pastím!</span>`;
-      buildTrack();
-      updateStatusBar();
-    });
+    footer.querySelector('#run-retry')?.addEventListener('click', restart);
+  }
+
+  function restart(): void {
+    squad = startingSquad;
+    weapon = 'basic';
+    weaponTimer = 0;
+    shield = mode === 'defense' ? 1 : 0;
+    freezeTimer = 0;
+    bonusCoins = 0;
+    playerX = W / 2;
+    targetX = W / 2;
+    distance = 0;
+    gameState = 'playing';
+    footer.innerHTML = expeditionHelp;
+    buildTrack();
+    updateStatusBar();
   }
 
   function step(now: number): void {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     const t = now / 1000;
     lastTime = now;
+    if (helpDialog?.open) {
+      rafId = requestAnimationFrame(step);
+      return;
+    }
 
     if (muzzleFlash > 0) muzzleFlash -= dt;
     if (shakeTimer > 0) shakeTimer -= dt;
+    if (victoryPause > 0) {
+      victoryPause -= dt;
+      if (victoryPause <= 0) showResultButtons(true);
+    }
 
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
@@ -584,7 +812,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         if (freezeTimer === 0) updateStatusBar();
       }
 
-      const baseSpeed = mode === 'defense' ? 58 : 72;
+      const baseSpeed = expedition ? (mode === 'defense' ? 82 : 102) : mode === 'defense' ? 58 : 72;
       const speed = freezeTimer > 0 ? baseSpeed * 0.45 : baseSpeed;
       const bossInArena = enemies.some((e) => e.isBoss && e.y >= 135);
       if (!bossInArena) {
@@ -593,11 +821,13 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
       if (keys.has('a') || keys.has('arrowleft')) targetX -= 250 * dt;
       if (keys.has('d') || keys.has('arrowright')) targetX += 250 * dt;
+      for (const direction of heldPointers.values()) targetX += direction * 250 * dt;
       targetX = Math.max(LANE_LEFT + 38, Math.min(LANE_RIGHT - 38, targetX));
       playerX += (targetX - playerX) * Math.min(1, dt * 14);
 
       fireTimer += dt;
       let fireRate = Math.max(0.1, 0.25 - Math.min(0.12, squad * 0.004));
+      if (expedition && mode === 'defense') fireRate *= 1.6;
       if (weapon === 'rapid') fireRate *= 0.5;
       else if (weapon === 'rocket') fireRate *= 1.35;
 
@@ -639,7 +869,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
         // Gates
         for (const g of gates) {
-          if (g.hit) continue;
+          if (expedition || g.hit) continue;
           const bounds = getRoadBounds(g.y);
           const shift = g.moving ? Math.sin(t * 1.4 + g.phase) * 14 : 0;
           const gx =
@@ -667,6 +897,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
         // Supply crates
         for (let cIdx = crates.length - 1; cIdx >= 0; cIdx--) {
+          if (expedition && expeditionRoute !== 'right') break;
           const c = crates[cIdx];
           if (Math.hypot(b.x - c.x, b.y - c.y) < 26) {
             c.hp -= b.isRocket ? 3 : 1;
@@ -709,7 +940,12 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
           const en = enemies[eIdx];
           const rad = en.isBoss ? 42 : 26;
           if (Math.hypot(b.x - en.x, b.y - en.y) < rad) {
-            en.hp -= b.isRocket ? 3 : 1;
+            if (expedition && en.isBoss && counterWindow <= 0) {
+              spawnParticles(b.x, b.y, '#c9ae8b', 2, 2);
+              bullets.splice(i, 1);
+              break;
+            }
+            en.hp -= expedition ? spearDamage : b.isRocket ? 3 : 1;
             en.flashUntil = now + 70;
             spawnParticles(b.x, b.y, '#fde047', 4, 3);
             if (b.isRocket) triggerRocketSplash(b.x, b.y, now);
@@ -736,6 +972,15 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
           const isLeft = playerX < W / 2;
           if ((g.side === 'left' && isLeft) || (g.side === 'right' && !isLeft)) {
             g.hit = true;
+            if (expedition) {
+              if (expeditionRoute) continue;
+              expeditionRoute = g.side;
+              squad += g.val;
+              addFloatingMsg(playerX, H - 125, g.val ? '+2 lovci' : 'Cesta k bedně', '#f7d897');
+              updateStatusBar();
+              audio.playChime();
+              continue;
+            }
             if (g.op === 'add') squad += g.val;
             else if (g.op === 'mul') squad *= g.val;
             else if (g.op === 'sub') squad -= g.val;
@@ -796,9 +1041,34 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
             en.y += speed * dt;
           } else {
             en.y = 135;
-            en.x = W / 2 + Math.sin(t * 1.25) * 118;
-            bossSpawnTimer += dt;
-            if (bossSpawnTimer >= 5.2) {
+            en.x = expedition ? W / 2 : W / 2 + Math.sin(t * 1.25) * 118;
+            if (expedition && gameState === 'playing') {
+              if (!guardianInArena) {
+                guardianInArena = true;
+                crates.length = 0;
+                updateStatusBar();
+              }
+              if (counterWindow > 0) {
+                counterWindow = Math.max(0, counterWindow - dt);
+                if (counterWindow === 0) updateStatusBar();
+                continue;
+              }
+              if (chargeTrail > 0) continue;
+
+              chargeClock += dt;
+              if (chargeX === null && chargeClock >= 0.9) {
+                chargeX = playerX;
+                chargeClock = 0;
+                updateStatusBar();
+              } else if (chargeX !== null && chargeClock >= chargeWarning) {
+                chargeTrailX = chargeX;
+                chargeTrail = chargeTravelTime;
+                chargeX = null;
+                chargeClock = 0;
+              }
+            }
+            if (!expedition) bossSpawnTimer += dt;
+            if (!expedition && bossSpawnTimer >= 5.2) {
               bossSpawnTimer = 0;
               enemies.push({
                 y: 168,
@@ -828,17 +1098,22 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       }
     }
 
+    if (chargeTrail > 0) {
+      chargeTrail = Math.max(0, chargeTrail - dt);
+      if (chargeTrail === 0 && gameState === 'playing') {
+        const hit = Math.abs(playerX - chargeTrailX) <= chargeWidth;
+        if (hit) damageSquad(Math.min(5, 3 + expeditionDepth), playerX, H - 115);
+        if (gameState === 'playing') {
+          counterWindow = 3.2 - (opts.missionName ? 0.35 * expeditionDepth : 0);
+          updateStatusBar();
+        }
+      }
+    }
     draw(now);
     rafId = requestAnimationFrame(step);
   }
 
-  function draw(now: number): void {
-    const t = now / 1000;
-    ctx.save();
-    if (shakeTimer > 0) {
-      ctx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
-    }
-
+  function drawTerrain(): void {
     // Sunlit horizon sky
     const skyGrad = ctx.createLinearGradient(0, 0, 0, 70);
     skyGrad.addColorStop(0, '#0284c7');
@@ -939,14 +1214,98 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         ctx.drawImage(treeImg, rightX - tw / 2, ty - th, tw, th);
       }
     }
+  }
+
+  function draw(now: number): void {
+    const t = now / 1000;
+    ctx.save();
+    if (shakeTimer > 0) {
+      ctx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
+    }
+
+    if (expedition) {
+      if (trailImg?.complete && trailImg.naturalWidth) {
+        ctx.drawImage(trailImg, 0, 0, W, H);
+      } else {
+        ctx.fillStyle = '#263d40';
+        ctx.fillRect(0, 0, W, H);
+      }
+      if (missionImg?.complete && missionImg.naturalWidth) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = missionEdge;
+        ctx.fillRect(0, 0, W, 250);
+        ctx.globalCompositeOperation = 'destination-over';
+        const cropWidth = Math.min(missionImg.naturalWidth, missionImg.naturalHeight * W / 250);
+        const cropHeight = cropWidth * 250 / W;
+        ctx.drawImage(missionImg, (missionImg.naturalWidth - cropWidth) / 2, (missionImg.naturalHeight - cropHeight) / 2,
+          cropWidth, cropHeight, 0, 0, W, 250);
+        ctx.restore();
+      }
+      const drift = (distance * 0.7) % 46;
+      for (let y = 55 + drift; y < H; y += 46) {
+        const { prog } = getRoadBounds(y);
+        ctx.fillStyle = '#c9e5e125';
+        ctx.fillRect(W / 2 - 1, y, 2, 4 + prog * 7);
+      }
+    } else {
+      drawTerrain();
+    }
+
+    if (chargeX !== null && gameState === 'playing') {
+      const remaining = Math.max(0, 1 - chargeClock / chargeWarning);
+      ctx.fillStyle = '#9b292c99';
+      ctx.fillRect(chargeX - chargeWidth, 191, chargeWidth * 2, H - 204);
+      ctx.strokeStyle = '#ffcb8a';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(chargeX - chargeWidth, 191, chargeWidth * 2, H - 204);
+      ctx.fillStyle = '#ffd394';
+      ctx.fillRect(chargeX - chargeWidth, H - 23, chargeWidth * 2 * remaining, 6);
+      for (const y of [265, 348, 431]) {
+        ctx.beginPath();
+        ctx.moveTo(chargeX - 13, y);
+        ctx.lineTo(chargeX, y + 9);
+        ctx.lineTo(chargeX + 13, y);
+        ctx.stroke();
+      }
+    }
+    if (chargeTrail > 0) {
+      ctx.save();
+      ctx.globalAlpha = chargeTrail / chargeTravelTime;
+      ctx.fillStyle = '#ffd394';
+      for (const offset of [-15, 0, 15]) {
+        ctx.fillRect(chargeTrailX + offset, 203, 5, H - 234);
+      }
+      ctx.restore();
+    }
 
     // Multiplier gates fitted inside road
     for (const g of gates) {
-      if (g.hit || g.y < 46 || g.y > H + 40) continue;
+      if (g.hit || (expedition && expeditionRoute) || g.y < 46 || g.y > H + 40) continue;
       const { left: roadLeft, right: roadRight, prog } = getRoadBounds(g.y);
       const shift = g.moving ? Math.sin(t * 1.4 + g.phase) * 14 : 0;
       const gx = (g.side === 'left' ? roadLeft + 6 : W / 2 + 4) + shift;
       const gw = Math.max(40, g.side === 'left' ? W / 2 - 4 - (roadLeft + 6) : roadRight - 6 - (W / 2 + 4));
+      if (expedition) {
+        const left = g.side === 'left';
+        ctx.fillStyle = '#4d3021';
+        ctx.fillRect(gx + 2, g.y - 20, 7, 37);
+        ctx.fillRect(gx + gw - 9, g.y - 20, 7, 37);
+        ctx.fillStyle = left ? '#183b3e' : '#392e43';
+        ctx.strokeStyle = left ? '#9cdecf' : '#e5c4db';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(gx, g.y - 22, gw, 36, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fff1cb';
+        ctx.font = 'bold 18px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(left ? '+2 lovci' : 'Bedna a šelma', gx + gw / 2, g.y - 4, gw - 10);
+        continue;
+      }
+
       const isGood = g.op === 'add' || g.op === 'mul';
 
       const grad = ctx.createLinearGradient(gx, g.y - 22, gx, g.y + 22);
@@ -1074,45 +1433,68 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       ctx.font = '15px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(REWARD_ICONS[pk.kind], pk.x, pk.y + bob + 1);
+      if (pk.kind === 'gold' && coinImg.complete && coinImg.naturalWidth) {
+        ctx.drawImage(coinImg, pk.x - 16, pk.y + bob - 16, 32, 32);
+      } else {
+        ctx.fillText(REWARD_ICONS[pk.kind], pk.x, pk.y + bob + 1);
+      }
       ctx.restore();
     }
 
     // Illustrated Enemies & Boss
     for (const en of enemies) {
       if (en.y < 36 || en.y > H + 50) continue;
-      const sprite = en.isBoss ? bossImg : enemyImg;
-      const drawW = en.isBoss ? 86 : 48;
+      const sprite = en.isBoss ? bossImg : en.trailBeast ? beastImg : enemyImg;
+      const drawW = expedition ? (en.isBoss ? 134 : 80) : en.isBoss ? 86 : 52;
+      const lunge = en.isBoss && chargeTrail > 0 ? Math.sin(Math.PI * chargeTrail / chargeTravelTime) : 0;
+      const spriteX = en.x + (chargeTrailX - en.x) * lunge;
+      const spriteY = en.y + (H - 117 - en.y) * lunge;
+      if (expedition && !en.isBoss && gameState === 'playing' && en.y > H - 170) {
+        ctx.fillStyle = '#bb483b58';
+        ctx.strokeStyle = '#8e392a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(en.x, en.y + 21, 38, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
 
       ctx.fillStyle = 'rgba(0,0,0,0.32)';
       ctx.beginPath();
-      ctx.ellipse(en.x, en.y + (en.isBoss ? 32 : 18), drawW * 0.4, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(spriteX, spriteY + (en.isBoss ? 32 : 18), drawW * 0.4, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
       if (sprite.complete && sprite.naturalWidth > 0) {
-        const drawH = (sprite.height / sprite.width) * drawW;
+        const drawH = Math.min(en.isBoss ? 108 : 68, (sprite.height / sprite.width) * drawW);
+        const spriteW = drawH * sprite.width / sprite.height;
+        if (expedition && en.isBoss && counterWindow > 0) {
+          ctx.fillStyle = '#ffc76974';
+          ctx.beginPath();
+          ctx.ellipse(en.x, en.y + 22, 53, 17, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.save();
         if (en.flashUntil > now) ctx.filter = 'brightness(2)';
-        ctx.drawImage(sprite, en.x - drawW / 2, en.y - drawH * 0.55, drawW, drawH);
+        ctx.drawImage(sprite, spriteX - spriteW / 2, spriteY - drawH + (en.isBoss ? 29 : 14), spriteW, drawH);
         ctx.restore();
       }
 
-      if (en.isBoss) {
-        const bw = 96;
-        ctx.fillStyle = 'rgba(0,0,0,0.72)';
-        ctx.fillRect(en.x - bw / 2, en.y - 52, bw, 10);
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(en.x - bw / 2, en.y - 52, bw * Math.max(0, en.hp / en.maxHp), 10);
-      }
-      ctx.fillStyle = '#991b1b';
+      const hpWidth = en.isBoss ? 110 : 40;
+      const hpY = en.y + (en.isBoss ? 30 : 15);
+      const hpText = en.isBoss ? `${Math.max(0, en.hp)} / ${en.maxHp}` : `${Math.max(0, en.hp)}`;
+      ctx.fillStyle = '#101725ef';
       ctx.beginPath();
-      ctx.roundRect(en.x - 16, en.y + (en.isBoss ? 26 : 14), 32, 16, 8);
+      ctx.roundRect(en.x - hpWidth / 2 - 5, hpY, hpWidth + 10, 28, 7);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 11px sans-serif';
+      ctx.font = `700 ${en.isBoss ? 18 : 15}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${en.hp}`, en.x, en.y + (en.isBoss ? 34 : 22));
+      ctx.fillText(hpText, en.x, hpY + 10);
+      ctx.fillStyle = '#39415a';
+      ctx.fillRect(en.x - hpWidth / 2, hpY + 21, hpWidth, 4);
+      ctx.fillStyle = counterWindow > 0 && en.isBoss ? '#b7eee0' : '#f1a697';
+      ctx.fillRect(en.x - hpWidth / 2, hpY + 21, hpWidth * Math.max(0, en.hp / en.maxHp), 4);
     }
 
     // Bullets + Muzzle flash
@@ -1125,6 +1507,15 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         ctx.fillStyle = '#fef08a';
         ctx.beginPath();
         ctx.arc(b.x, b.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (expedition) {
+        ctx.fillStyle = '#533922';
+        ctx.fillRect(b.x - 1, b.y, 2, 15);
+        ctx.fillStyle = '#fff0bd';
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y - 5);
+        ctx.lineTo(b.x - 3.5, b.y + 3);
+        ctx.lineTo(b.x + 3.5, b.y + 3);
         ctx.fill();
       } else {
         ctx.fillStyle = 'rgba(253, 224, 71, 0.4)';
@@ -1143,7 +1534,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
 
     // Shield aura around squad
-    if (shield > 0) {
+    if (shield > 0 && (!expedition || mode === 'defense')) {
       ctx.save();
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
       ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
@@ -1156,32 +1547,26 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
 
     // Illustrated Blue Squad soldiers
-    const drawCount = Math.min(12, Math.max(0, squad));
+    const drawCount = Math.min(expedition ? 9 : 12, Math.max(0, squad));
     for (let i = 0; i < drawCount; i++) {
-      const row = Math.floor(i / 4);
-      const col = (i % 4) - 1.5;
-      const sx = playerX + col * 16;
-      const sy = H - 58 + row * 12 + Math.sin(t * 14 + i) * 1.5;
+      const columns = expedition ? 3 : 4;
+      const row = Math.floor(i / columns);
+      const rowSize = expedition ? Math.min(columns, drawCount - row * columns) : columns;
+      const col = (i % columns) - (rowSize - 1) / 2;
+      const sx = playerX + col * (expedition ? 39 : 20);
+      const sy = H - (expedition ? 82 : 58) + row * (expedition ? 25 : 12) + Math.sin(t * 14 + i) * 1.5;
       if (soldierImg.complete && soldierImg.naturalWidth > 0) {
-        const sw = 26;
-        const sh = (soldierImg.height / soldierImg.width) * sw;
-        ctx.drawImage(soldierImg, sx - sw / 2, sy - sh * 0.65, sw, sh);
+        const sh = expedition ? (col === 0 && row === 0 ? 78 : 65) : 42;
+        const sw = (soldierImg.width / soldierImg.height) * sh;
+        if (expedition) {
+          ctx.fillStyle = '#25190e55';
+          ctx.beginPath();
+          ctx.ellipse(sx, sy + 8, 15, 5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.drawImage(soldierImg, sx - sw / 2, sy + 8 - sh, sw, sh);
       }
     }
-
-    // Dark glass squad count badge cleanly above soldiers' heads
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-    ctx.beginPath();
-    ctx.roundRect(playerX - 24, H - 122, 48, 20, 10);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(147, 197, 253, 0.78)';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 12px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`👥 ${squad}`, playerX, H - 112);
 
     // Explosion particles
     for (const p of particles) {
@@ -1203,17 +1588,17 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
 
     // Progress bar at top
-    const pct = Math.min(1, distance / totalDistance);
+    const pct = expedition && gameState === 'won' ? 1 : Math.min(1, distance / totalDistance);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
     ctx.fillRect(46, 12, W - 92, 9);
-    ctx.fillStyle = '#4ade80';
+    ctx.fillStyle = expedition ? '#f0ce84' : '#4ade80';
     ctx.fillRect(46, 12, (W - 92) * pct, 9);
 
     // Floating event messages
     for (const m of floatMsgs) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, m.life / m.maxLife);
-      ctx.font = 'bold 15px system-ui, sans-serif';
+      ctx.font = 'bold 18px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.strokeStyle = 'rgba(0,0,0,0.8)';
       ctx.lineWidth = 3;
@@ -1229,4 +1614,5 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   buildTrack();
   updateStatusBar();
   rafId = requestAnimationFrame(step);
+  return cleanup;
 }

@@ -8,6 +8,7 @@ export interface ItemDef {
   sellPrice: number;
   xpOnCollect: number;
   unlockLevel: number;
+  minEra?: number;
 }
 
 export interface CropDef {
@@ -82,6 +83,7 @@ export const ITEMS: Record<string, ItemDef> = {
   wheat: { id: 'wheat', name: 'Pšenice', icon: '🌾', category: 'crop', sellPrice: 3, xpOnCollect: 2, unlockLevel: 1 },
   corn: { id: 'corn', name: 'Kukuřice', icon: '🌽', category: 'crop', sellPrice: 6, xpOnCollect: 4, unlockLevel: 1 },
   carrot: { id: 'carrot', name: 'Mrkev', icon: '🥕', category: 'crop', sellPrice: 9, xpOnCollect: 6, unlockLevel: 2 },
+  flax: { id: 'flax', name: 'Len', icon: '🌱', category: 'crop', sellPrice: 7, xpOnCollect: 5, unlockLevel: 2, minEra: 1 },
   sugarcane: { id: 'sugarcane', name: 'Cukrová třtina', icon: '🎋', category: 'crop', sellPrice: 12, xpOnCollect: 8, unlockLevel: 3 },
   cotton: { id: 'cotton', name: 'Bavlna', icon: '☁️', category: 'crop', sellPrice: 16, xpOnCollect: 10, unlockLevel: 4 },
   strawberry: { id: 'strawberry', name: 'Jahody', icon: '🍓', category: 'crop', sellPrice: 22, xpOnCollect: 14, unlockLevel: 5 },
@@ -90,6 +92,7 @@ export const ITEMS: Record<string, ItemDef> = {
   cacao: { id: 'cacao', name: 'Kakao', icon: '🫘', category: 'crop', sellPrice: 36, xpOnCollect: 22, unlockLevel: 7 },
 
   // Animal products
+  fish: { id: 'fish', name: 'Říční ryba', icon: '🐟', category: 'animal', sellPrice: 12, xpOnCollect: 4, unlockLevel: 1 },
   milk: { id: 'milk', name: 'Mléko', icon: '🥛', category: 'animal', sellPrice: 14, xpOnCollect: 8, unlockLevel: 1 },
   egg: { id: 'egg', name: 'Vejce', icon: '🥚', category: 'animal', sellPrice: 12, xpOnCollect: 7, unlockLevel: 2 },
   wool: { id: 'wool', name: 'Vlna', icon: '🧶', category: 'animal', sellPrice: 18, xpOnCollect: 11, unlockLevel: 4 },
@@ -122,6 +125,7 @@ export const ITEMS: Record<string, ItemDef> = {
 
   // Textile
   fabric: { id: 'fabric', name: 'Látka', icon: '🧵', category: 'product', sellPrice: 28, xpOnCollect: 14, unlockLevel: 4 },
+  linen: { id: 'linen', name: 'Lněné plátno', icon: '🧵', category: 'product', sellPrice: 28, xpOnCollect: 12, unlockLevel: 4, minEra: 1 },
   yarn: { id: 'yarn', name: 'Příze', icon: '🪢', category: 'product', sellPrice: 36, xpOnCollect: 18, unlockLevel: 5 },
   sweater: { id: 'sweater', name: 'Svetr', icon: '🧥', category: 'product', sellPrice: 58, xpOnCollect: 28, unlockLevel: 6 },
 
@@ -149,7 +153,8 @@ export const ITEMS: Record<string, ItemDef> = {
   ring: { id: 'ring', name: 'Zlatý prsten', icon: '💍', category: 'product', sellPrice: 95, xpOnCollect: 45, unlockLevel: 8 },
   necklace: { id: 'necklace', name: 'Náhrdelník', icon: '📿', category: 'product', sellPrice: 110, xpOnCollect: 52, unlockLevel: 8 },
 
-  // Train rare materials
+  // Rare materials
+  amber_find: { id: 'amber_find', name: 'Jantarový nález', icon: '🟠', category: 'material', sellPrice: 18, xpOnCollect: 0, unlockLevel: 1 },
   glass: { id: 'glass', name: 'Sklo', icon: '🪟', category: 'material', sellPrice: 25, xpOnCollect: 0, unlockLevel: 1 },
   brick: { id: 'brick', name: 'Cihla', icon: '🧱', category: 'material', sellPrice: 25, xpOnCollect: 0, unlockLevel: 1 },
   slab: { id: 'slab', name: 'Betonová deska', icon: '🪨', category: 'material', sellPrice: 25, xpOnCollect: 0, unlockLevel: 1 },
@@ -166,6 +171,7 @@ export const CROPS: CropDef[] = [
   { id: 'carrot', name: 'Mrkev', icon: '🥕', growTimeSec: 45, plantCost: 4, harvestAmount: 2, unlockLevel: 2, color: '#f97316' },
   { id: 'sugarcane', name: 'Třtina', icon: '🎋', growTimeSec: 60, plantCost: 6, harvestAmount: 2, unlockLevel: 3, color: '#84cc16' },
   { id: 'cotton', name: 'Bavlna', icon: '☁️', growTimeSec: 90, plantCost: 8, harvestAmount: 2, unlockLevel: 4, color: '#f8fafc' },
+  { id: 'flax', name: 'Len', icon: '🌱', growTimeSec: 42, plantCost: 4, harvestAmount: 2, unlockLevel: 2, color: '#a5b4fc' },
   { id: 'strawberry', name: 'Jahody', icon: '🍓', growTimeSec: 120, plantCost: 12, harvestAmount: 2, unlockLevel: 5, color: '#ef4444' },
   { id: 'tomato', name: 'Rajčata', icon: '🍅', growTimeSec: 150, plantCost: 14, harvestAmount: 2, unlockLevel: 5, color: '#dc2626' },
   { id: 'potato', name: 'Brambory', icon: '🥔', growTimeSec: 180, plantCost: 16, harvestAmount: 2, unlockLevel: 6, color: '#a16207' },
@@ -198,6 +204,7 @@ export const RECIPES: RecipeDef[] = [
 
   // Textile
   { id: 'fabric', outputItem: 'fabric', outputAmount: 1, factoryId: 'textile', craftTimeSec: 35, ingredients: { cotton: 2 }, unlockLevel: 4 },
+  { id: 'linen', outputItem: 'linen', outputAmount: 1, factoryId: 'textile', craftTimeSec: 30, ingredients: { flax: 2 }, unlockLevel: 4 },
   { id: 'yarn', outputItem: 'yarn', outputAmount: 1, factoryId: 'textile', craftTimeSec: 45, ingredients: { wool: 2 }, unlockLevel: 5 },
   { id: 'sweater', outputItem: 'sweater', outputAmount: 1, factoryId: 'textile', craftTimeSec: 70, ingredients: { yarn: 1, fabric: 1 }, unlockLevel: 6 },
 
@@ -1006,7 +1013,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     maxCount: 2,
     removable: true,
     movable: true,
-    description: '+3 startovní vojáci do každé výpravy v minihře Vojáci.',
+    description: '+3 startovní vojáci. Ve výpravě za palisádou každé 3 body bojové síly zvyšují poškození oštěpu o 1 (nejvýše +2).',
     color: '#b91c1c',
     accent: '#fecaca',
   },

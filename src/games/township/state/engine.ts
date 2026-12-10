@@ -13,7 +13,7 @@ import {
   MAYOR_QUESTS,
   WEEKLY_THEMES,
 } from '../data/events.ts';
-import { ERAS, getEra } from '../data/eras.ts';
+import { ERAS, getEra, monumentStageCost } from '../data/eras.ts';
 import type {
   ActionResult,
   DailyTask,
@@ -28,6 +28,8 @@ import type {
 export const MAP_SIZE = 32;
 export const TOWNSHIP_SAVE_KEY = 'ales_games_township_v1';
 export const TOWNSHIP_SAVE_VERSION = 1;
+export const BRONZE_AGE_STARTER_DISTRICT = 'n_2';
+const BRONZE_AGE_DISTRICTS = ['n_1', BRONZE_AGE_STARTER_DISTRICT, 'n_3', 'se_out', 'fw_1', 'fw_2'];
 
 const CUSTOMERS = [
   { name: 'Paní Nováková', avatar: '👩‍🌾' },
@@ -41,6 +43,11 @@ const CUSTOMERS = [
 ];
 
 const TRAIN_MATERIAL_POOL = ['glass', 'brick', 'slab', 'nail', 'hammer', 'paint'];
+
+export const FISHING_ZONE = 'e_2';
+export const FISHING_SPOT = { x: 26, y: 14 };
+export const CARAVAN_TRIP_MS = 75_000;
+const FISHING_WAIT_MS = 90_000;
 
 let uidCounter = 1;
 function nextUid(prefix: string): string {
@@ -110,7 +117,7 @@ export function isTileOccupied(state: TownshipState, x: number, y: number, ignor
 export function getProducibleItems(state: TownshipState): ItemDef[] {
   const ownedIds = new Set(state.buildings.map((b) => b.defId));
   const pool = Object.values(ITEMS).filter((it) => {
-    if (it.unlockLevel > state.level) return false;
+    if (it.unlockLevel > state.level || (it.minEra ?? 0) > state.eraIndex) return false;
     if (it.category === 'crop') return true;
     if (it.category === 'animal') {
       return Object.values(ANIMAL_FARMS).some((f) => f.outputItem === it.id && ownedIds.has(f.id));
@@ -180,7 +187,7 @@ function generateOrder(level: number, index: number, rng = Math.random, state?: 
     ? getProducibleItems(state)
     : Object.values(ITEMS).filter(
         (it) =>
-          it.unlockLevel <= level &&
+          it.unlockLevel <= level && !it.minEra &&
           (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
       );
   const itemCount = level >= 3 ? 3 : 2;
@@ -211,7 +218,7 @@ function generateTrainCrates(level: number, rng = Math.random, state?: TownshipS
     ? getProducibleItems(state)
     : Object.values(ITEMS).filter(
         (it) =>
-          it.unlockLevel <= level &&
+          it.unlockLevel <= level && !it.minEra &&
           (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
       );
   const crateCount = level >= 3 ? 4 : 3;
@@ -262,9 +269,10 @@ function generateDailyTasks(level: number): DailyTask[] {
   ];
 }
 
-function generateMarketOffers(level: number, rng = Math.random): MarketOffer[] {
+function generateMarketOffers(level: number, era = 0, rng = Math.random): MarketOffer[] {
   const pool = Object.values(ITEMS).filter(
-    (it) => it.unlockLevel <= level && (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
+    (it) => it.unlockLevel <= level && (it.minEra ?? 0) <= era &&
+      (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
   );
   const offers: MarketOffer[] = [];
   for (let i = 0; i < 4; i++) {
@@ -308,7 +316,7 @@ function generateShipCrates(level: number, rng = Math.random, state?: TownshipSt
     ? getProducibleItems(state)
     : Object.values(ITEMS).filter(
         (it) =>
-          it.unlockLevel <= level &&
+          it.unlockLevel <= level && !it.minEra &&
           (it.category === 'crop' || it.category === 'animal' || it.category === 'product')
       );
   const crates: TrainCrate[] = [];
@@ -444,7 +452,7 @@ export function ensureTownshipDefaults(state: TownshipState, now = Date.now()): 
   }
 
   if (!Array.isArray(state.marketOffers) || state.marketOffers.length === 0) {
-    state.marketOffers = generateMarketOffers(state.level);
+    state.marketOffers = generateMarketOffers(state.level, state.eraIndex);
     state.marketRefreshAt = now + 180_000;
   }
   if (typeof state.marketRefreshAt !== 'number') {
@@ -514,12 +522,12 @@ export function createInitialTownshipState(now = Date.now()): TownshipState {
   ];
 
   const orders: HelicopterOrder[] = Array.from({ length: 6 }, (_, i) => generateOrder(1, i));
-  // Ensure first order is immediately completable or easy (wheat + bread/milk)
+  // The introductory delivery uses wheat without consuming the starter caravan cargo.
   orders[0] = {
     id: nextUid('ord'),
     customerName: 'Pekař Karel',
     customerAvatar: '👨‍🍳',
-    items: { wheat: 4, milk: 1 },
+    items: { wheat: 3 },
     rewardCoins: 38,
     rewardXp: 15,
     cooldownUntil: null,
@@ -657,7 +665,7 @@ export function tickTownship(state: TownshipState, now = Date.now(), rng = Math.
 
   // Refresh city market every 3 minutes
   if (state.marketRefreshAt <= now) {
-    state.marketOffers = generateMarketOffers(state.level, rng);
+    state.marketOffers = generateMarketOffers(state.level, state.eraIndex, rng);
     state.marketRefreshAt = now + 180_000;
   }
 }
@@ -669,6 +677,9 @@ export function plantCrop(state: TownshipState, fieldUid: string, cropId: string
 
   const crop = CROPS.find((c) => c.id === cropId);
   if (!crop) return { ok: false, message: 'Neznámá plodina.' };
+  if ((ITEMS[cropId]?.minEra ?? 0) > state.eraIndex) {
+    return { ok: false, message: 'Tato plodina se otevře v další epoše.' };
+  }
   if (state.level < crop.unlockLevel) {
     return { ok: false, message: `Odemkne se na úrovni ${crop.unlockLevel}.` };
   }
@@ -721,6 +732,9 @@ export function craftRecipe(state: TownshipState, factoryUid: string, recipeId: 
 
   const recipe = RECIPES.find((r) => r.id === recipeId && r.factoryId === b.defId);
   if (!recipe) return { ok: false, message: 'Neznámý recept.' };
+  if ((ITEMS[recipe.outputItem]?.minEra ?? 0) > state.eraIndex) {
+    return { ok: false, message: 'Tento recept se otevře v další epoše.' };
+  }
   if (state.level < recipe.unlockLevel) {
     return { ok: false, message: `Recept se odemkne na úrovni ${recipe.unlockLevel}.` };
   }
@@ -741,6 +755,11 @@ export function craftRecipe(state: TownshipState, factoryUid: string, recipeId: 
   return { ok: true };
 }
 
+export function getFactoryIncome(itemId: string): number {
+  const item = ITEMS[itemId];
+  return item ? Math.max(1, Math.floor(item.sellPrice / 4)) : 0;
+}
+
 export function collectFactoryItem(state: TownshipState, factoryUid: string, index = 0): ActionResult {
   const b = state.buildings.find((x) => x.uid === factoryUid);
   if (!b || !b.factory || b.factory.finished.length === 0) {
@@ -755,7 +774,9 @@ export function collectFactoryItem(state: TownshipState, factoryUid: string, ind
   b.factory.finished.splice(index, 1);
   const item = ITEMS[itemId];
   const leveledUp = item ? grantXp(state, item.xpOnCollect) : undefined;
-  return { ok: true, leveledUp, rewardSummary: `+1 ${item?.icon ?? ''}` };
+  const income = getFactoryIncome(itemId);
+  state.coins += income;
+  return { ok: true, leveledUp, rewardSummary: `+1 ${item?.icon ?? ''}${income ? ` · +${income} 🪙 z výroby` : ''}` };
 }
 
 export function speedUpFactory(state: TownshipState, factoryUid: string, now = Date.now()): ActionResult {
@@ -864,6 +885,7 @@ export function trashOrder(state: TownshipState, orderId: string, now = Date.now
 }
 
 export function fillTrainCrate(state: TownshipState, crateIndex: number): ActionResult {
+  if (!canUseTrade(state, 'train')) return { ok: false, message: 'Dálkový obchod se otevře v době bronzové.' };
   if (state.train.status !== 'arrived') return { ok: false, message: 'Vlak je právě na cestě.' };
   const crate = state.train.crates[crateIndex];
   if (!crate || crate.filled) return { ok: false, message: 'Vagón je už naložený.' };
@@ -878,13 +900,13 @@ export function fillTrainCrate(state: TownshipState, crateIndex: number): Action
 }
 
 export function sendTrain(state: TownshipState, now = Date.now(), rng = Math.random): ActionResult {
+  if (!canUseTrade(state, 'train')) return { ok: false, message: 'Dálkový obchod se otevře v době bronzové.' };
   if (state.train.status !== 'arrived') return { ok: false, message: 'Vlak už jede.' };
   if (!state.train.crates.every((c) => c.filled)) {
     return { ok: false, message: 'Nejdřív nalož všechny vagóny.' };
   }
 
-  // Grant rare building materials & barn tools immediately into barn (or overflow-safe up to barn limit,
-  // if barn is full we still allow at least 1 emergency slot or warn? In Township, train gifts go to barn!)
+  // Dispatch grants the supplies even when storage is full. Return makes new crates available.
   const giftCount = 3 + (rng() > 0.5 ? 1 : 0);
   const rewards: string[] = [];
   for (let i = 0; i < giftCount; i++) {
@@ -895,16 +917,15 @@ export function sendTrain(state: TownshipState, now = Date.now(), rng = Math.ran
   }
 
   state.train.status = 'traveling';
-  state.train.returnAt = now + 75000;
+  state.train.returnAt = now + CARAVAN_TRIP_MS;
   state.train.tripsCompleted += 1;
   state.stats.trainsSent += 1;
   state.clovers = (state.clovers ?? 0) + 2;
   addEventStars(state, 18);
 
-  return {
-    ok: true,
-    rewardSummary: `Vlak vyjel! Přivezl: ${rewards.join(' ')}`,
-  };
+  const early = getEra(state.eraIndex).index < 5;
+  const departure = early ? 'Karavana vyrazila · v sýpce přibylo' : 'Vlak vyjel · ve stodole přibylo';
+  return { ok: true, rewardSummary: `${departure} ${rewards.join(' ')}` };
 }
 
 export function speedUpTrain(state: TownshipState, now = Date.now(), rng = Math.random): ActionResult {
@@ -919,6 +940,7 @@ export function speedUpTrain(state: TownshipState, now = Date.now(), rng = Math.
 }
 
 export function rerollTrainCrates(state: TownshipState, rng = Math.random): ActionResult {
+  if (state.eraIndex === 0) return { ok: false, message: 'Nové obchodní zakázky přijdou v době bronzové.' };
   if (state.train.status !== 'arrived') {
     return { ok: false, message: 'Vlak je na cestě.' };
   }
@@ -949,6 +971,21 @@ export function sellItem(state: TownshipState, itemId: string, amount = 1): Acti
 }
 
 export function buyBuilding(state: TownshipState, defId: string, x: number, y: number, now = Date.now()): ActionResult {
+  return placeBuilding(state, defId, x, y, now);
+}
+
+export function buildExpeditionPalisade(state: TownshipState, x: number, y: number): ActionResult {
+  if (state.palisadeExpedition !== 2) {
+    return { ok: false, message: 'Nejdřív přivez dřevo z výpravy.' };
+  }
+  const result = placeBuilding(state, 'palisade', x, y, Date.now(), 0);
+  if (result.ok) state.palisadeExpedition = 3;
+  return result;
+}
+
+function placeBuilding(
+  state: TownshipState, defId: string, x: number, y: number, now: number, paidCost?: number,
+): ActionResult {
   const def = BUILDINGS[defId];
   if (!def) return { ok: false, message: 'Neznámá stavba.' };
   if (state.level < def.unlockLevel) {
@@ -974,14 +1011,15 @@ export function buyBuilding(state: TownshipState, defId: string, x: number, y: n
   if (isTileOccupied(state, x, y)) {
     return { ok: false, message: 'Na tomto místě už něco stojí.' };
   }
-  if (state.coins < def.costCoins) {
+  const cost = paidCost ?? def.costCoins;
+  if (state.coins < cost) {
     return { ok: false, message: 'Nedostatek mincí.' };
   }
   if (def.costMaterials && !removeInventory(state, def.costMaterials)) {
     return { ok: false, message: 'Chybí stavební materiál z vlaku (sklo/cihla/deska).' };
   }
 
-  state.coins -= def.costCoins;
+  state.coins -= cost;
   const placed: PlacedBuilding = {
     uid: nextUid('b'),
     defId,
@@ -1037,15 +1075,36 @@ export function removeBuilding(state: TownshipState, uid: string): ActionResult 
   return { ok: true, rewardSummary: `+${refund} 🪙` };
 }
 
+export function isExpansionAvailable(state: TownshipState, zone: ExpansionZone): boolean {
+  return zone.unlocked || state.eraIndex >= 1 || !BRONZE_AGE_DISTRICTS.includes(zone.id);
+}
+
 export function unlockExpansion(state: TownshipState, zoneId: string): ActionResult {
   const zone = state.expansions.find((z) => z.id === zoneId);
   if (!zone) return { ok: false, message: 'Zóna nenalezena.' };
   if (zone.unlocked) return { ok: false, message: 'Už je odemčeno.' };
+  if (!isExpansionAvailable(state, zone)) return { ok: false, message: 'Sem se osada rozroste v době bronzové.' };
   if (state.coins < zone.costCoins) return { ok: false, message: 'Nedostatek mincí.' };
   state.coins -= zone.costCoins;
   zone.unlocked = true;
   const leveledUp = grantXp(state, 25);
   return { ok: true, leveledUp, rewardSummary: `Odemčeno: ${zone.label}!` };
+}
+
+export function getFishing(state: TownshipState): { unlocked: boolean; readyAt: number } {
+  return {
+    unlocked: state.expansions.some(zone => zone.id === FISHING_ZONE && zone.unlocked),
+    readyAt: state.lastFishingAt === undefined ? 0 : state.lastFishingAt + FISHING_WAIT_MS,
+  };
+}
+
+export function collectFish(state: TownshipState, now = Date.now()): ActionResult {
+  const { unlocked, readyAt } = getFishing(state);
+  if (!unlocked) return { ok: false, message: 'Nejdřív otevři Říční břeh II.' };
+  if (readyAt > now) return { ok: false, message: 'Síť se ještě plní.' };
+  if (!addInventory(state, 'fish', 2)) return { ok: false, message: 'Ve stodole potřebuješ dvě volná místa.' };
+  state.lastFishingAt = now;
+  return { ok: true, leveledUp: grantXp(state, ITEMS.fish.xpOnCollect), rewardSummary: '2 říční ryby ve stodole' };
 }
 
 export function claimBonusChest(state: TownshipState, now = Date.now()): ActionResult {
@@ -1094,13 +1153,15 @@ export function upgradeFactory(state: TownshipState, factoryUid: string): Action
 
 export function getCurrentMayorQuest(state: TownshipState) {
   const completed = state.completedQuests ?? [];
-  return MAYOR_QUESTS.find((q) => !completed.includes(q.id)) ?? null;
+  const era = state.eraIndex ?? 0;
+  return MAYOR_QUESTS.find(q => era >= (q.minEra ?? 0) && !completed.includes(q.id)) ?? null;
 }
 
 export function claimMayorQuest(state: TownshipState, questId: string): ActionResult {
   ensureTownshipDefaults(state);
   const q = MAYOR_QUESTS.find((item) => item.id === questId);
   if (!q) return { ok: false, message: 'Úkol nenalezen.' };
+  if (state.eraIndex < (q.minEra ?? 0)) return { ok: false, message: 'Tento úkol se otevře v další epoše.' };
   if (state.completedQuests.includes(q.id)) return { ok: false, message: 'Úkol už byl splněn.' };
   if (q.progress(state) < q.target) return { ok: false, message: 'Úkol ještě není dokončen.' };
 
@@ -1166,7 +1227,7 @@ export function refreshMarketEarly(state: TownshipState, now = Date.now(), rng =
   ensureTownshipDefaults(state, now);
   if (state.tcash < 1) return { ok: false, message: 'Potřebuješ 1 💵.' };
   state.tcash -= 1;
-  state.marketOffers = generateMarketOffers(state.level, rng);
+  state.marketOffers = generateMarketOffers(state.level, state.eraIndex, rng);
   state.marketRefreshAt = now + 180_000;
   return { ok: true, rewardSummary: '🛒 Trh obnoven!' };
 }
@@ -1285,7 +1346,7 @@ export function buildMonumentStage(state: TownshipState): ActionResult {
   if (state.monumentStage >= 3) {
     return { ok: false, message: 'Monument této éry je už dostavěný! Můžeš postoupit dál.' };
   }
-  const cost = Math.round(era.monumentCostCoins * (0.6 + state.monumentStage * 0.4));
+  const cost = monumentStageCost(era, state.monumentStage);
   if (state.coins < cost) {
     return { ok: false, message: `Potřebuješ ${cost} 🪙 na fázi ${state.monumentStage + 1}/3.` };
   }
@@ -1300,19 +1361,29 @@ export function buildMonumentStage(state: TownshipState): ActionResult {
   };
 }
 
+export function getEraAdvanceRequirement(state: TownshipState): string | null {
+  const nextEra = ERAS[state.eraIndex + 1];
+  if (!nextEra) return 'Jsi v poslední epoše.';
+  if (state.eraIndex === 0 && (state.palisadeExpedition ?? 0) < 3) {
+    return 'Nejdřív dokonči výpravu a postav palisádu.';
+  }
+  if (state.monumentStage < 3) return 'Nejdřív dokonči všechny tři fáze monumentu.';
+  if (state.level < nextEra.minLevel) {
+    return `Potřebuješ úroveň osady ${nextEra.minLevel}.`;
+  }
+  return null;
+}
+
 export function advanceEra(state: TownshipState): ActionResult {
   ensureTownshipDefaults(state);
-  if (state.eraIndex >= ERAS.length - 1) {
-    return { ok: false, message: 'Jsi v nejvyšší postmoderní éře!' };
-  }
-  if (state.monumentStage < 3) {
-    return { ok: false, message: 'Nejdřív dostav Monument této éry (3/3).' };
-  }
+  const requirement = getEraAdvanceRequirement(state);
+  if (requirement) return { ok: false, message: requirement };
   const nextEra = ERAS[state.eraIndex + 1];
-  if (state.level < nextEra.minLevel) {
-    return { ok: false, message: `Pro éru ${nextEra.name} potřebuješ úroveň města ${nextEra.minLevel}.` };
-  }
   state.eraIndex += 1;
+  if (state.eraIndex === 1) {
+    const newDistrict = state.expansions.find(zone => zone.id === BRONZE_AGE_STARTER_DISTRICT);
+    if (newDistrict) newDistrict.unlocked = true;
+  }
   state.monumentStage = 0;
   state.tcash += 10;
   state.coins += 100 + state.eraIndex * 40;
@@ -1366,8 +1437,15 @@ export function openHouseOfLuckChest(state: TownshipState, rng = Math.random): A
   return { ok: true, rewardSummary: `🍀 Výhra z truhly: +1 ${ITEMS[matA].icon} +1 ${ITEMS[matB].icon}!` };
 }
 
+export function canUseTrade(state: TownshipState, transport: 'train' | 'ship'): boolean {
+  const trade = state[transport];
+  // Let a save with a loaded shipment finish it after upgrading to this version.
+  return state.eraIndex >= 1 || trade.returnAt != null || trade.crates.some(crate => crate.filled);
+}
+
 export function fillShipCrate(state: TownshipState, crateIndex: number): ActionResult {
   ensureTownshipDefaults(state);
+  if (!canUseTrade(state, 'ship')) return { ok: false, message: 'Říční obchod se otevře v době bronzové.' };
   if (state.ship.status !== 'docked') return { ok: false, message: 'Loď je právě na moři.' };
   const crate = state.ship.crates[crateIndex];
   if (!crate || crate.filled) return { ok: false, message: 'Bedna je už naložená.' };
@@ -1382,6 +1460,7 @@ export function fillShipCrate(state: TownshipState, crateIndex: number): ActionR
 
 export function sendShip(state: TownshipState, now = Date.now(), rng = Math.random): ActionResult {
   ensureTownshipDefaults(state, now);
+  if (!canUseTrade(state, 'ship')) return { ok: false, message: 'Říční obchod se otevře v době bronzové.' };
   if (state.ship.status !== 'docked') return { ok: false, message: 'Loď už vyplula.' };
   if (!state.ship.crates.every((c) => c.filled)) {
     return { ok: false, message: 'Nejdřív nalož všechny 3 lodní bedny.' };

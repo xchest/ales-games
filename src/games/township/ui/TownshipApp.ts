@@ -27,10 +27,10 @@ import {
   xpForNextLevel,
 } from '../data/catalog';
 import { WEEKLY_THEMES } from '../data/events';
-import { ERAS, getEra } from '../data/eras';
+import { ERAS, getEra, monumentStageCost } from '../data/eras';
 import { resolveBuildingSpriteKey } from '../data/spriteManifest';
 import { openFarmlandModal } from '../minigames/FarmlandModal';
-import { openGateRunnerModal } from '../minigames/GateRunnerModal';
+import { expeditionTraining, openGateRunnerModal } from '../minigames/GateRunnerModal';
 import { openMatch3Modal } from '../minigames/Match3Modal';
 import { openTowerDefenseModal } from '../minigames/TowerDefenseModal';
 import { Town25DRenderer } from '../render/Town25DRenderer';
@@ -38,30 +38,41 @@ import {
   advanceEra,
   buildMonumentStage,
   buyBuilding,
+  buildExpeditionPalisade,
   buyMarketOffer,
   canFulfillOrder,
   CHALLENGE_REWARDS,
   claimBonusChest,
   claimDailyTask,
   claimMayorQuest,
+  canUseTrade,
   claimWeeklyMilestone,
   collectAnimal,
   collectFactoryItem,
+  collectFish,
   craftRecipe,
   createInitialTownshipState,
   ensureTownshipDefaults,
   feedAnimal,
   fillShipCrate,
   fillTrainCrate,
+  FISHING_SPOT,
+  BRONZE_AGE_STARTER_DISTRICT,
+  FISHING_ZONE,
   fulfillOrder,
   getBarnUpgradeCost,
   getBarnUsed,
   getCurrentMayorQuest,
   getFactoryUpgradeCost,
+  getFactoryIncome,
+  getFishing,
+  getEraAdvanceRequirement,
+  isExpansionAvailable,
   getMilitaryPower,
   getPopulation,
   harvestField,
   isRailTile,
+  isTileOccupied,
   isTileUnlocked,
   moveBuilding,
   openHouseOfLuckChest,
@@ -88,7 +99,12 @@ import {
   upgradeBarn,
   upgradeFactory,
 } from '../state/engine';
+import {
+  CONTRACTS, contractCapacity, dispatchContract, finishContract, getRaidNotice, loseRaid, repelRaid, tickBandits,
+} from '../state/expeditions';
 import type { ActionResult, PlacedBuilding, TownshipState } from '../state/types';
+
+type Dispatch = NonNullable<ReturnType<typeof dispatchContract>>;
 
 type ActiveModal =
   | { type: 'none' }
@@ -98,14 +114,17 @@ type ActiveModal =
   | { type: 'helipad' }
   | { type: 'train' }
   | { type: 'ship' }
+  | { type: 'fishing' }
   | { type: 'barn' }
   | { type: 'events' }
   | { type: 'market' }
-  | { type: 'match3' }
-  | { type: 'runner' }
+  | { type: 'match3'; expedition?: boolean }
+  | { type: 'contracts' }
+  | { type: 'runner'; expedition?: boolean; dispatch?: Dispatch }
   | { type: 'farmland' }
-  | { type: 'defense' }
+  | { type: 'defense'; raid?: { dueAt: number; loss: number; pressure: number } }
   | { type: 'era' }
+  | { type: 'era-arrival'; coins: number; cash: number }
   | { type: 'shop'; tab: 'farming' | 'factory' | 'town' | 'military' | 'special' | 'decor' }
   | { type: 'expansion'; zoneId: string }
   | { type: 'play_hub' }
@@ -121,6 +140,10 @@ export class TownshipApp {
   private onBackToHub: () => void;
 
   private modal: ActiveModal = { type: 'none' };
+  private disposeMinigame?: () => void;
+  private heldRaid?: number;
+  private selectedContract = CONTRACTS[0] as typeof CONTRACTS[number];
+  private usingExpeditionTimber = false;
   private buildDefId: string | null = null;
   private moveUid: string | null = null;
   private hoverTile: { x: number; y: number } | null = null;
@@ -146,6 +169,8 @@ export class TownshipApp {
     this.state = ensureTownshipDefaults(loaded ?? createInitialTownshipState());
     tickTownship(this.state, Date.now());
     this.mount();
+    this.updateBandits();
+    this.renderHud();
     if (initialModal) {
       this.modal = { type: initialModal };
       this.renderModal();
@@ -153,6 +178,7 @@ export class TownshipApp {
   }
 
   public destroy(): void {
+    this.disposeMinigame?.();
     cancelAnimationFrame(this.rafId);
     clearInterval(this.tickInterval);
     clearTimeout(this.toastTimeout);
@@ -202,11 +228,14 @@ export class TownshipApp {
     const localEnv = loadLocalEnvelope<TownshipState>(TOWNSHIP_SAVE_KEY, TOWNSHIP_SAVE_VERSION);
     const resolution = resolveSyncConflict(localEnv, pull.envelope);
     if (resolution === 'use_remote' && pull.envelope) {
-      this.state = pull.envelope.data;
+      if ((this.modal.type === 'runner' && this.modal.dispatch) ||
+          (this.modal.type === 'defense' && this.modal.raid)) return;
+      this.state = ensureTownshipDefaults(pull.envelope.data);
       tickTownship(this.state, Date.now());
       writeLocalSave(TOWNSHIP_SAVE_KEY, 'township', TOWNSHIP_SAVE_VERSION, this.state);
       saveCloudConfig({ ...cfg, lastSyncAt: Date.now() });
       this.cloudDirty = false;
+      this.updateBandits();
       this.renderHud();
       this.showToast('☁️ Načten novější save z GitHubu!');
     } else if (resolution === 'use_local') {
@@ -224,6 +253,8 @@ export class TownshipApp {
 
         <header class="ts-hud" id="ts-hud"></header>
         <div class="ts-quest-pill hidden" id="ts-quest-pill"></div>
+        <button class="ts-expedition-button" id="ts-expedition"></button>
+        <button class="ts-expedition-button ts-bandit-button" id="ts-bandits" hidden></button>
         <aside class="ts-side-left" id="ts-side-left">
           <button class="side-badge" data-act="events" title="Denní a týdenní eventy">
             <img class="ui-ico" src="./sprites/ui_events.png" alt="Eventy" />
@@ -258,6 +289,8 @@ export class TownshipApp {
 
     this.hudEl = this.root.querySelector('#ts-hud')!;
     this.bannerEl = this.root.querySelector('#ts-mode-banner')!;
+    this.root.querySelector('#ts-expedition')?.addEventListener('click', () => this.continueExpedition());
+    this.root.querySelector('#ts-bandits')?.addEventListener('click', () => this.openModal({ type: 'contracts' }));
     this.modalEl = this.root.querySelector('#ts-modal')!;
     this.toastEl = this.root.querySelector('#ts-toast')!;
 
@@ -292,7 +325,7 @@ export class TownshipApp {
           this.openModal({ type: 'match3' });
         } else if (act === 'runner') {
           this.clearModes();
-          this.openModal({ type: 'runner' });
+          this.openModal({ type: 'contracts' });
         } else if (act === 'farmland') {
           this.clearModes();
           this.openModal({ type: 'farmland' });
@@ -340,10 +373,21 @@ export class TownshipApp {
     this.updateModeBanner();
 
     this.tickInterval = window.setInterval(() => {
-      tickTownship(this.state, Date.now());
+      const now = Date.now();
+      tickTownship(this.state, now);
+      this.updateBandits();
       this.renderHud();
-      if (this.modal.type === 'factory' || this.modal.type === 'animal' || this.modal.type === 'train' || this.modal.type === 'helipad') {
+      if (this.modal.type === 'factory' || this.modal.type === 'animal') {
         this.renderModal();
+      } else if (this.modal.type === 'train' || this.modal.type === 'ship' || this.modal.type === 'helipad' || this.modal.type === 'fishing') {
+        for (const timer of this.modalEl.querySelectorAll<HTMLElement>('[data-transport-until]')) {
+          const left = Math.ceil((Number(timer.dataset.transportUntil) - now) / 1000);
+          if (left <= 0) {
+            this.renderModal();
+            break;
+          }
+          timer.textContent = String(left);
+        }
       }
     }, 1000);
 
@@ -366,6 +410,7 @@ export class TownshipApp {
 
   private clearModes(): void {
     this.buildDefId = null;
+    this.usingExpeditionTimber = false;
     this.moveUid = null;
     this.brushMode = null;
     delete this.bannerEl.dataset.mode;
@@ -449,8 +494,11 @@ export class TownshipApp {
   private handleTileTap(x: number, y: number): void {
     // 1. Build mode
     if (this.buildDefId) {
-      const res = buyBuilding(this.state, this.buildDefId, x, y);
+      const res = this.usingExpeditionTimber
+        ? buildExpeditionPalisade(this.state, x, y)
+        : buyBuilding(this.state, this.buildDefId, x, y);
       this.handleActionResult(res, () => {
+        if (this.usingExpeditionTimber) tickBandits(this.state, Date.now());
         audio.playBuild();
         this.renderer.addFloatingText(x, y, '🏗️', '#86efac');
         // Keep building mode active for roads/fields/trees if desired, otherwise exit
@@ -494,6 +542,21 @@ export class TownshipApp {
     // 4. Railway tap -> train modal
     if (isRailTile(x, y)) {
       audio.playPop();
+      this.openModal({ type: 'train' });
+      return;
+    }
+
+    if (x === FISHING_SPOT.x && Math.abs(y - FISHING_SPOT.y) <= 1) {
+      this.openFishing();
+      return;
+    }
+
+    if (this.state.eraIndex === 0 && x >= 25 && x <= 27 && y === 16) {
+      this.openModal({ type: 'ship' });
+      return;
+    }
+
+    if (this.state.eraIndex === 0 && this.state.buildings.some(b => b.defId === 'station' && b.x === x && b.y - 2 === y)) {
       this.openModal({ type: 'train' });
       return;
     }
@@ -561,9 +624,13 @@ export class TownshipApp {
   private updateModeBanner(): void {
     if (this.buildDefId) {
       const def = BUILDINGS[this.buildDefId];
+      const suggested = this.usingExpeditionTimber ? this.findExpeditionPlot() : undefined;
       this.bannerEl.classList.remove('hidden');
       this.bannerEl.innerHTML = `
-        <span>Stavíš: <strong>${def.icon} ${def.name}</strong> (${def.costCoins} 🪙) — klikni na zelené pole</span>
+        <span>${this.usingExpeditionTimber
+          ? '<strong>Palisáda</strong> · Dřevo z výpravy. Vyber volné zelené pole.'
+          : `Stavíš: <strong>${def.icon} ${def.name}</strong> (${def.costCoins} 🪙) — klikni na zelené pole`}</span>
+        ${suggested ? '<button class="btn-mini" id="expedition-place">Postavit u osady</button>' : ''}
         <button class="btn-mini" id="cancel-mode">Zrušit</button>
       `;
     } else if (this.bannerEl.dataset.mode === 'move-pick') {
@@ -608,6 +675,10 @@ export class TownshipApp {
       return;
     }
 
+    this.bannerEl.querySelector('#expedition-place')?.addEventListener('click', () => {
+      const plot = this.findExpeditionPlot();
+      if (plot) this.handleTileTap(plot.x, plot.y);
+    });
     this.bannerEl.querySelector('#cancel-mode')?.addEventListener('click', () => {
       this.clearModes();
     });
@@ -628,8 +699,10 @@ export class TownshipApp {
         <div class="hud-chip">${ICONS.pop} ${pop.current}/${pop.cap}</div>
       </div>
       <div class="hud-right">
-        <div class="hud-chip"><img class="ui-ico-sm" src="./sprites/ui_coin.png" alt="" /> ${this.state.coins.toLocaleString('cs-CZ')}</div>
-        <div class="hud-chip">${ICONS.tcash} ${this.state.tcash}</div>
+        <div class="hud-chip ts-wallet-chip" title="Mince"><img class="ui-ico-sm" src="./sprites/ui_coin.png" alt="" /> ${this.state.coins.toLocaleString('cs-CZ')}</div>
+        <div class="hud-chip ts-wallet-chip" title="Prémiová měna" aria-label="Prémiová měna: ${this.state.tcash}">
+          <span class="ts-premium-seal" aria-hidden="true"></span> ${this.state.tcash}
+        </div>
         <button class="hud-chip hud-btn" id="btn-menu" title="Menu &amp; Nastavení">☰</button>
       </div>
     `;
@@ -659,7 +732,7 @@ export class TownshipApp {
     const lblShip = this.root.querySelector('#lbl-ship');
     if (lblHeli) lblHeli.textContent = era.index < 5 ? 'Posel' : 'Vrtulník';
     if (lblTrain) lblTrain.textContent = era.index < 5 ? 'Karavana' : 'Vlak';
-    if (lblShip) lblShip.textContent = era.index < 5 ? 'Kánoe' : 'Loď';
+    if (lblShip) lblShip.textContent = era.index === 0 ? 'Kánoe' : era.index < 5 ? 'Člun' : 'Loď';
 
     // Update dock badges
     const readyOrders = this.state.orders.filter((o) => canFulfillOrder(this.state, o)).length;
@@ -672,7 +745,7 @@ export class TownshipApp {
     }
 
     const trainBadge = this.root.querySelector('#badge-train')!;
-    if (this.state.train.status === 'arrived') {
+    if (this.state.train.status === 'arrived' && canUseTrade(this.state, 'train')) {
       trainBadge.classList.remove('hidden');
     } else {
       trainBadge.classList.add('hidden');
@@ -692,6 +765,30 @@ export class TownshipApp {
       eventsBadge.classList.add('hidden');
     }
 
+    const expeditionButton = this.root.querySelector<HTMLButtonElement>('#ts-expedition')!;
+    const stage = this.state.palisadeExpedition ?? 0;
+    expeditionButton.hidden = stage === 3;
+    expeditionButton.innerHTML = `<span>Výprava za palisádou</span><strong>${[
+      'Připravit zásoby', 'Vyrazit s lovci', 'Postavit palisádu',
+    ][stage] ?? ''}</strong>`;
+
+    const raid = getRaidNotice(this.state, Date.now());
+    const raidButton = this.root.querySelector<HTMLButtonElement>('#ts-bandits')!;
+    raidButton.hidden = !raid;
+    raidButton.classList.toggle('raid-warning', raid?.warning ?? false);
+    if (raid) {
+      raidButton.innerHTML = `<span>${raid.warning ? 'Blíží se zloději' : 'Výpravy a obrana'}</span><strong>${this.raidCountdown(raid.dueAt)}</strong>`;
+    }
+    const raidPanel = this.modalEl.querySelector<HTMLElement>('#contract-raid');
+    if (this.modal.type === 'contracts' && raidPanel && raid) {
+      if (raidPanel.dataset.raid !== `${raid.dueAt}:${raid.warning}`) {
+        this.renderContracts();
+      } else {
+        const clock = raidPanel.querySelector('#contract-clock');
+        if (clock) clock.textContent = this.raidCountdown(raid.dueAt);
+      }
+    }
+
     // Interactive Quest / Era Goal Tracker
     const questPill = this.root.querySelector<HTMLElement>('#ts-quest-pill');
     const q = getCurrentMayorQuest(this.state);
@@ -699,17 +796,36 @@ export class TownshipApp {
       if (q) {
         const cur = Math.min(q.target, q.progress(this.state));
         const done = cur >= q.target;
+        const title = q.action === 'train' && era.index < 5
+          ? q.id === 'q4_train' ? 'První karavana' : 'Obchodní karavany'
+          : q.id === 'q7_orders5' && era.index < 5 ? 'Síť poslů' : q.title;
+        const description = q.action === 'train' && era.index < 5
+          ? 'Vyprav karavanu se zbožím.'
+          : q.action === 'helipad' && era.index < 5 ? 'Předej hotovou zakázku poslům.' : q.description;
+        const expeditionQuest = era.index === 0 &&
+          ((q.id === 'q3_match3' && stage === 0) || (q.id === 'q5_runner' && stage === 1));
+        const questAction = expeditionQuest
+          ? q.action === 'match3' ? 'Připravit zásoby' : 'Vyrazit s lovci'
+          : {
+          harvest: 'Sklidit',
+          helipad: era.index < 5 ? 'K poslům' : 'Zakázky',
+          train: era.index < 5 ? 'Karavana' : 'K vlaku',
+          ship: era.index < 5 ? 'Ke kánoi' : 'Do přístavu',
+          match3: 'Hrát Kostičky',
+          runner: 'Hrát Vojáky',
+          events: 'Otevřít mise',
+        }[q.action];
         const pct = Math.min(100, Math.round((cur / Math.max(1, q.target)) * 100));
         questPill.className = `ts-quest-pill ${done ? 'ready' : ''}`;
         questPill.innerHTML = `
           <div class="quest-info">
-            <span>🎖️ <strong>${q.title}</strong> (${cur}/${q.target})</span>
+            <span>🎖️ <strong>${title}</strong> (${cur}/${q.target})</span>
             <div class="quest-bar"><div class="quest-bar-fill" style="width:${pct}%"></div></div>
           </div>
           ${
             done
               ? `<button class="btn-mini" id="btn-claim-quest">Vyzvednout +${q.rewardCoins} 🪙</button>`
-              : `<button class="btn-mini" id="btn-go-quest">Jít na to →</button>`
+              : `<button class="btn-mini" id="btn-go-quest" title="${description}">${questAction}</button>`
           }
         `;
         questPill.querySelector('#btn-claim-quest')?.addEventListener('click', () => {
@@ -717,21 +833,15 @@ export class TownshipApp {
         });
         questPill.querySelector('#btn-go-quest')?.addEventListener('click', () => {
           audio.playPop();
-          if (q.id === 'q1_harvest') {
+          if (expeditionQuest) {
+            this.continueExpedition();
+          } else if (q.action === 'harvest') {
             this.clearModes();
             this.brushMode = { type: 'harvest' };
             this.renderer.setDragActionMode(true);
             this.updateModeBanner();
-          } else if (q.id === 'q2_heli') {
-            this.openModal({ type: 'helipad' });
-          } else if (q.id === 'q3_train') {
-            this.openModal({ type: 'train' });
-          } else if (q.id === 'q4_match3') {
-            this.openModal({ type: 'match3' });
-          } else if (q.id === 'q5_runner') {
-            this.openModal({ type: 'runner' });
           } else {
-            this.openModal({ type: 'events' });
+            this.openModal({ type: q.action });
           }
         });
       } else {
@@ -753,15 +863,192 @@ export class TownshipApp {
     }
   }
 
+  private findExpeditionPlot(): { x: number; y: number } | undefined {
+    for (let radius = 1; radius <= 6; radius++) {
+      for (let x = 14 - radius; x <= 14 + radius; x++) {
+        for (let y = 14 - radius; y <= 14 + radius; y++) {
+          if (isTileUnlocked(this.state, x, y) && !isTileOccupied(this.state, x, y)) return { x, y };
+        }
+      }
+    }
+  }
+
+  private continueExpedition(): void {
+    this.clearModes();
+    switch (this.state.palisadeExpedition ?? 0) {
+      case 0:
+        this.openModal({ type: 'match3', expedition: true });
+        break;
+      case 1:
+        this.openModal({ type: 'runner', expedition: true });
+        break;
+      case 2:
+        this.closeModal();
+        this.buildDefId = 'palisade';
+        this.usingExpeditionTimber = true;
+        this.updateModeBanner();
+        break;
+    }
+  }
+
+  private advanceExpedition(from: 0 | 1): void {
+    if ((this.state.palisadeExpedition ?? 0) !== from) return;
+    this.state.palisadeExpedition = from === 0 ? 1 : 2;
+    if (from === 0) {
+      this.state.coins += 30;
+      this.state.inventory.amber_find = (this.state.inventory.amber_find ?? 0) + 1;
+    }
+    this.saveState();
+    this.renderHud();
+  }
+
+  private raidCountdown(dueAt: number): string {
+    const seconds = Math.max(0, Math.ceil((dueAt - Date.now()) / 1000));
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  private updateBandits(): void {
+    const alreadyActive = !!this.state.bandits;
+    if (!tickBandits(this.state, Date.now(), this.heldRaid)) return;
+    this.saveState();
+    const outcome = this.state.bandits?.lastOutcome;
+    if (alreadyActive && outcome?.kind === 'theft') {
+      this.showToast(`Zloději zasáhli pokladnici · −${outcome.coins} mincí`, true);
+    }
+  }
+
+  private renderContracts(): void {
+    const power = getMilitaryPower(this.state);
+    const raid = getRaidNotice(this.state, Date.now());
+    const last = raid?.lastOutcome;
+    const outcome = last?.kind === 'theft' ? `Poslední nájezd · ztráta ${last.coins} mincí`
+      : last?.kind === 'defense' ? `Poslední nájezd odražen · uchráněno ${last.coins} mincí`
+      : last?.kind === 'hideout' ? 'Zloději byli rozehnáni ve skrýši' : '';
+    const contract = this.selectedContract;
+    const training = expeditionTraining(power);
+    const capacity = contractCapacity(this.state, contract, power, training.startingSquad);
+    const locked = power < contract.power;
+    const cannotAfford = this.state.coins < contract.wages;
+    const difficulty = (tier: number) => ['Lehká', 'Střední', 'Těžká'][tier - 1];
+    const locationArt = (id: string) => `./expeditions/${id}.webp`;
+    const coin = '<img class="contract-coin" src="./sprites/ui_coin.png" alt="mincí">';
+    const focusedTarget = this.modalEl.contains(document.activeElement)
+      ? document.activeElement?.getAttribute('data-target') : null;
+    this.modalEl.innerHTML = `
+      <section class="ts-modal contract-modal" aria-labelledby="contract-title">
+        <header class="contract-header">
+          <h3 id="contract-title">Výpravy a obrana</h3>
+          <div class="contract-ledger">
+            <span>Pokladnice <strong>${this.state.coins} ${coin}</strong></span>
+            <span>Vojenská síla <strong>${power}</strong></span>
+          </div>
+          <button class="contract-close" id="contract-close" aria-label="Zavřít výpravy">×</button>
+        </header>
+        <section class="contract-raid ${raid?.warning ? 'raid-warning' : ''}" id="contract-raid" data-raid="${raid ? `${raid.dueAt}:${raid.warning}` : ''}">
+          ${raid ? `<div class="contract-raid-status">
+            <span class="contract-raid-dot" aria-hidden="true"></span>
+            <strong>${raid.warning ? 'Nájezd se blíží' : 'Příští nájezd'}</strong>
+            <strong id="contract-clock">${this.raidCountdown(raid.dueAt)}</strong>
+            <span>${raid.warning ? `V ohrožení ${raid.loss} mincí` : `Tlak zlodějů ${raid.pressure}/3`}</span>
+          </div>
+          ${raid.warning ? '<button id="contract-defend">Bránit pokladnici</button>' : ''}
+          ${outcome ? `<p>${outcome}</p>` : ''}`
+          : '<p>Nájezdy začnou po postavení palisády.</p>'}
+        </section>
+
+        <div class="contract-board">
+          <nav class="contract-targets" aria-label="Cíle výprav">
+            ${CONTRACTS.map((entry) => `
+              <button type="button" class="contract-target" data-target="${entry.id}" aria-pressed="${entry === contract}">
+                <img src="${locationArt(entry.id)}" alt="">
+                <span><strong>${entry.name}</strong><small>${difficulty(entry.tier)}</small></span>
+              </button>`).join('')}
+          </nav>
+
+          <article class="contract-feature" aria-labelledby="contract-name">
+            <div class="contract-scene">
+              <img src="${locationArt(contract.id)}" alt="" fetchpriority="high">
+              <div class="contract-scene-title">
+                <span class="contract-tier">${difficulty(contract.tier)}</span>
+                <h4 id="contract-name">${contract.name}</h4>
+              </div>
+            </div>
+            <div class="contract-brief">
+              <p>${contract.detail}</p>
+              <dl class="contract-squad" aria-label="Připravenost oddílu">
+                <div><dt>Oddíl při odchodu</dt><dd>${training.startingSquad}</dd></div>
+                <div><dt>Síla zásahu</dt><dd>${training.spearDamage}×</dd></div>
+              </dl>
+              <dl class="contract-stats">
+                <div><dt>Mzda</dt><dd>−${contract.wages} ${coin}</dd></div>
+                <div><dt>Za vítězství</dt><dd>+${contract.coins} ${coin}</dd></div>
+                ${contract.item ? `<div><dt>${contract.item === 'slab' ? 'Desky' : 'Cihly'}</dt><dd title="Odhad podle počtu lovců při odchodu">≈ ${capacity}</dd></div>` : ''}
+              </dl>
+              <button class="contract-launch" data-contract="${contract.id}" ${locked || cannotAfford ? 'disabled' : ''}>
+                ${locked ? `Vyžaduje sílu ${contract.power}` : cannotAfford ? 'Chybí mzda' : 'Zaplatit a vyrazit'}
+                ${locked || cannotAfford ? '' : '<span aria-hidden="true">→</span>'}
+              </button>
+              ${locked || cannotAfford ? '' : '<small>Mzda se platí při odchodu a při neúspěchu propadá.</small>'}
+            </div>
+          </article>
+        </div>
+
+        <div class="contract-actions">
+          <button id="contract-training">Výcvik zdarma</button>
+          <button id="contract-upgrade">Vojenské stavby <span aria-hidden="true">↗</span></button>
+        </div>
+      </section>`;
+
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-target]').forEach((btn, index) => {
+      if (focusedTarget === btn.dataset.target) btn.focus({ preventScroll: true });
+      btn.addEventListener('click', () => {
+        if (CONTRACTS[index] === this.selectedContract) return;
+        this.selectedContract = CONTRACTS[index];
+        this.renderContracts();
+      });
+    });
+    this.modalEl.querySelector('#contract-close')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.querySelector('#contract-upgrade')?.addEventListener('click', () => this.openModal({ type: 'shop', tab: 'military' }));
+    this.modalEl.querySelector('#contract-training')?.addEventListener('click', () => this.openModal({ type: 'runner' }));
+    this.modalEl.querySelector('#contract-defend')?.addEventListener('click', () => {
+      this.updateBandits();
+      const notice = getRaidNotice(this.state, Date.now());
+      if (notice?.warning) this.openModal({ type: 'defense', raid: notice });
+      else this.renderContracts();
+    });
+    this.modalEl.querySelector('[data-contract]')?.addEventListener('click', () => {
+      if (this.modal.type !== 'contracts') return;
+      this.updateBandits();
+      const dispatch = dispatchContract(this.state, contract, Date.now());
+      if (!dispatch) {
+        this.renderContracts();
+        return;
+      }
+      this.saveState();
+      this.renderHud();
+      this.openModal({ type: 'runner', dispatch });
+    });
+  }
+
   private openModal(modal: ActiveModal): void {
+    this.disposeMinigame?.();
+    this.disposeMinigame = undefined;
+    this.heldRaid = modal.type === 'defense' ? modal.raid?.dueAt : undefined;
+    this.updateBandits();
     this.modal = modal;
+    this.renderHud();
     this.renderModal();
   }
 
   private closeModal(): void {
+    this.disposeMinigame?.();
+    this.disposeMinigame = undefined;
     this.modal = { type: 'none' };
     this.modalEl.classList.add('hidden');
     this.modalEl.innerHTML = '';
+    this.heldRaid = undefined;
+    this.updateBandits();
+    this.renderHud();
   }
 
   private renderModal(): void {
@@ -783,6 +1070,8 @@ export class TownshipApp {
       this.renderTrainModal();
     } else if (this.modal.type === 'ship') {
       this.renderShipModal();
+    } else if (this.modal.type === 'fishing') {
+      this.renderFishingModal();
     } else if (this.modal.type === 'barn') {
       this.renderBarnModal();
     } else if (this.modal.type === 'events') {
@@ -790,11 +1079,14 @@ export class TownshipApp {
     } else if (this.modal.type === 'market') {
       this.renderMarketModal();
     } else if (this.modal.type === 'match3') {
-      const era = getEra(this.state.eraIndex ?? 0);
-      openMatch3Modal(this.modalEl, {
-        level: this.state.match3Level,
+      const expedition = this.modal.expedition;
+      const era = getEra(expedition ? 0 : this.state.eraIndex ?? 0);
+      this.disposeMinigame = openMatch3Modal(this.modalEl, {
+        expedition,
+        onContinue: () => this.continueExpedition(),
+        level: expedition ? 1 : this.state.match3Level,
         streak: this.state.match3Streak ?? 0,
-        eraIcons: era.match3Icons,
+        eraIndex: era.index,
         coins: this.state.coins,
         onSpendCoins: (amt) => {
           if (this.state.coins < amt) return false;
@@ -812,21 +1104,49 @@ export class TownshipApp {
           return true;
         },
         onWin: (pointsEarned) => {
+          if (expedition) return this.advanceExpedition(0);
           this.handleActionResult(recordMatch3Win(this.state, Date.now(), pointsEarned), () => audio.playLevelUp());
         },
         onClose: () => this.closeModal(),
       });
+    } else if (this.modal.type === 'contracts') {
+      this.renderContracts();
     } else if (this.modal.type === 'runner') {
-      const era = getEra(this.state.eraIndex ?? 0);
-      openGateRunnerModal(this.modalEl, {
-        stage: this.state.runnerStage,
+      const { expedition, dispatch } = this.modal;
+      const contract = dispatch?.contract;
+      const backToContracts = () => this.openModal({ type: 'contracts' });
+      const era = getEra(expedition || contract ? 0 : this.state.eraIndex ?? 0);
+      this.disposeMinigame = openGateRunnerModal(this.modalEl, {
+        expedition: expedition || !!contract,
+        missionName: contract?.name,
+        missionArt: contract ? `./expeditions/${contract.id}.webp` : undefined,
+        onStart: () => {
+          this.updateBandits();
+          this.heldRaid = dispatch?.raidAt;
+        },
+        onLoss: () => {
+          this.heldRaid = undefined;
+          this.updateBandits();
+          this.renderHud();
+        },
+        onContinue: contract ? backToContracts : () => this.continueExpedition(),
+        stage: contract?.tier ?? (expedition ? 1 : this.state.runnerStage),
         eraName: era.name,
         unitName: era.unitName,
-        enemyName: era.enemyName,
+        enemyName: contract?.enemy ?? era.enemyName,
         soldierSprite: era.spriteOverrides?.soldier,
-        enemySprite: era.spriteOverrides?.enemy,
-        militaryBonus: getMilitaryPower(this.state),
-        onWin: (bonusCoins) => {
+        enemySprite: contract?.id === 'hideout' ? 'enemy_red' : era.spriteOverrides?.enemy,
+        militaryBonus: dispatch?.power ?? getMilitaryPower(this.state),
+        onWin: (bonusCoins, survivors) => {
+          if (contract && dispatch) {
+            const cargo = finishContract(this.state, contract, dispatch.power, survivors, Date.now());
+            this.heldRaid = undefined;
+            this.saveState();
+            this.renderHud();
+            const supplies = cargo && contract.item ? ` a ${cargo}× ${ITEMS[contract.item].name.toLowerCase()}` : '';
+            return `Oddíl přivezl ${contract.coins} mincí${supplies}. Čistý výdělek po mzdě ${contract.coins - contract.wages} mincí.`;
+          }
+          if (expedition) return this.advanceExpedition(1);
           const res = recordRunnerWin(this.state);
           if (res.ok && bonusCoins > 0) {
             this.state.coins += bonusCoins;
@@ -834,7 +1154,7 @@ export class TownshipApp {
           }
           this.handleActionResult(res, () => audio.playLevelUp());
         },
-        onClose: () => this.closeModal(),
+        onClose: contract ? backToContracts : () => this.closeModal(),
       });
     } else if (this.modal.type === 'farmland') {
       const era = getEra(this.state.eraIndex ?? 0);
@@ -846,8 +1166,25 @@ export class TownshipApp {
         onClose: () => this.closeModal(),
       });
     } else if (this.modal.type === 'defense') {
-      openTowerDefenseModal(this.modalEl, {
+      const raid = this.modal.raid;
+      this.disposeMinigame = openTowerDefenseModal(this.modalEl, {
+        raid: raid ? { loss: raid.loss, pressure: raid.pressure } : undefined,
+        onLoss: () => {
+          this.heldRaid = undefined;
+          const stolen = raid ? loseRaid(this.state, raid.dueAt, Date.now()) : undefined;
+          if (stolen !== undefined) this.saveState();
+          this.renderHud();
+          return stolen === undefined ? undefined : `Zloději odnesli ${stolen} mincí z osady.`;
+        },
         onWin: (rewards) => {
+          if (raid) {
+            const saved = repelRaid(this.state, raid.dueAt, Date.now());
+            this.heldRaid = undefined;
+            this.saveState();
+            this.renderHud();
+            audio.playLevelUp();
+            return saved === undefined ? 'Nájezd už byl vyřešen.' : `Uchráněno ${saved} mincí v městské pokladnici.`;
+          }
           this.state.coins += rewards.coins;
           this.state.challengePoints = Math.round(((this.state.challengePoints ?? 0) + rewards.challengePoints) * 100) / 100;
           this.saveState();
@@ -855,10 +1192,12 @@ export class TownshipApp {
           this.showToast(`🛡️ Pokladnice ubráněna! +${rewards.coins} 🪙 • +${rewards.challengePoints} 🏅`);
           audio.playLevelUp();
         },
-        onClose: () => this.closeModal(),
+        onClose: raid ? () => this.openModal({ type: 'contracts' }) : () => this.closeModal(),
       });
     } else if (this.modal.type === 'era') {
       this.renderEraModal();
+    } else if (this.modal.type === 'era-arrival') {
+      this.renderEraArrival(this.modal.coins, this.modal.cash);
     } else if (this.modal.type === 'shop') {
       this.renderShopModal(this.modal.tab);
     } else if (this.modal.type === 'expansion') {
@@ -893,7 +1232,7 @@ export class TownshipApp {
             : `<p class="modal-info">Vyber plodinu k zasetí nebo zapni štětec pro setí/sklizeň tažením:</p>`
         }
         <div class="crop-grid">
-          ${CROPS.map((c) => {
+          ${CROPS.filter(c => (ITEMS[c.id]?.minEra ?? 0) <= this.state.eraIndex).map((c) => {
             const locked = this.state.level < c.unlockLevel;
             return `
               <button class="crop-card ${locked ? 'locked' : ''}" data-crop="${c.id}" ${locked ? 'disabled' : ''}>
@@ -942,7 +1281,8 @@ export class TownshipApp {
     if (!b || !b.factory || !def) return this.closeModal();
 
     const now = Date.now();
-    const recipes = RECIPES.filter((r) => r.factoryId === b.defId);
+    const recipes = RECIPES.filter(r => r.factoryId === b.defId &&
+      (ITEMS[r.outputItem]?.minEra ?? 0) <= this.state.eraIndex);
     const fLevel = this.state.factoryLevels?.[uid] ?? 1;
     const upgCost = getFactoryUpgradeCost(fLevel);
 
@@ -970,7 +1310,8 @@ export class TownshipApp {
                 : b.factory.finished
                     .map((id, i) => {
                       const it = ITEMS[id];
-                      return `<button class="shelf-item" data-collect="${i}">${it?.icon ?? ''}<span>${it?.name ?? id}</span></button>`;
+                      const income = getFactoryIncome(id);
+                      return `<button class="shelf-item" data-collect="${i}">${it?.icon ?? ''}<span>${it?.name ?? id}</span>${income ? `<strong>+${income} 🪙</strong>` : ''}</button>`;
                     })
                     .join('')
             }
@@ -1138,21 +1479,23 @@ export class TownshipApp {
   }
 
   private renderHelipadModal(): void {
+    const era = getEra(this.state.eraIndex ?? 0);
+    const early = era.index < 5;
     const now = Date.now();
     this.modalEl.innerHTML = `
       <div class="ts-modal ts-modal-wide">
         <div class="modal-head">
-          <h3>🚁 Zakázky občanů</h3>
+          <h3 class="ts-transport-heading"><img src="./sprites/${era.spriteOverrides?.helipad ?? 'helipad'}.png" alt=""> ${early ? 'Zakázky pro posly' : 'Zakázky občanů'}</h3>
           <button class="modal-close" id="m-close">✕</button>
         </div>
-        <div class="orders-grid">
+        <div class="orders-grid ts-courier-grid">
           ${this.state.orders
-            .map((ord) => {
+            .map((ord, index) => {
               if (ord.cooldownUntil && ord.cooldownUntil > now) {
                 const left = Math.ceil((ord.cooldownUntil - now) / 1000);
                 return `
                   <div class="order-card cooldown">
-                    <div>⏳ Nová zakázka za ${left}s</div>
+                    <div>Nová zakázka za <strong data-transport-until="${ord.cooldownUntil}">${left}</strong> s</div>
                   </div>
                 `;
               }
@@ -1161,17 +1504,17 @@ export class TownshipApp {
                 .map(([id, qty]) => {
                   const have = this.state.inventory[id] || 0;
                   const it = ITEMS[id];
-                  return `<span class="${have >= qty ? 'ing-ok' : 'ing-miss'}">${it?.icon ?? id} ${have}/${qty}</span>`;
+                  return `<li><span>${it?.name ?? id}</span><strong class="${have >= qty ? 'ing-ok' : 'ing-miss'}">${have}/${qty}</strong></li>`;
                 })
                 .join('');
               return `
                 <div class="order-card ${ready ? 'order-ready' : ''}">
-                  <div class="order-cust">${ord.customerAvatar} <strong>${ord.customerName}</strong></div>
-                  <div class="order-reqs">${reqHtml}</div>
-                  <div class="order-reward">Odměna: 🪙 ${ord.rewardCoins} • ⭐ ${ord.rewardXp} XP</div>
+                  ${early ? '' : `<div class="order-cust"><strong>${ord.customerName}</strong></div>`}
+                  <ul class="ts-order-stock" aria-label="Zásoby a požadované množství">${reqHtml}</ul>
+                  <div class="order-reward"><img src="./minigames/coin.webp" alt="Mince"> <strong>${ord.rewardCoins}</strong><span>+${ord.rewardXp} XP</span></div>
                   <div class="order-btns">
-                    <button class="btn-primary btn-sm" data-send="${ord.id}" ${ready ? '' : 'disabled'}>Odeslat 🚁</button>
-                    <button class="btn-mini" data-trash="${ord.id}" title="Zrušit zakázku">🗑️</button>
+                    <button class="btn-primary btn-sm" data-send="${ord.id}" ${ready ? '' : 'disabled'}>${early ? 'Předat poslům' : 'Odeslat'}</button>
+                    <button class="btn-mini" data-trash="${ord.id}" aria-label="Zrušit zakázku ${index + 1}" title="Zrušit zakázku">×</button>
                   </div>
                 </div>
               `;
@@ -1200,27 +1543,32 @@ export class TownshipApp {
   }
 
   private renderTrainModal(): void {
+    const era = getEra(this.state.eraIndex ?? 0);
+    const early = era.index < 5;
     const now = Date.now();
     const tr = this.state.train;
     const allFilled = tr.crates.every((c) => c.filled);
+    const tradeOpen = canUseTrade(this.state, 'train');
 
     this.modalEl.innerHTML = `
       <div class="ts-modal">
         <div class="modal-head">
-          <h3>🚂 Nákladní vlak</h3>
+          <h3 class="ts-transport-heading"><img src="./sprites/${era.spriteOverrides?.train ?? 'train'}.png" alt=""> ${early ? era.landTransportLabel : 'Nákladní vlak'}</h3>
           <button class="modal-close" id="m-close">✕</button>
         </div>
         ${
-          tr.status === 'traveling' && tr.returnAt
+          !tradeOpen ? `<div class="ts-fishing-view ts-region-ridge"><img src="./sprites/africa_caravan_post.png" alt=""></div>
+            <p class="modal-info">Tady se později zastaví obchodní karavany. Dálkový obchod otevře doba bronzová.</p>`
+          : tr.status === 'traveling' && tr.returnAt
             ? `
-              <p class="modal-info">Vlak je na cestě a přiveze vzácný materiál a nářadí do stodoly.</p>
+              <p class="modal-info">${early ? 'Materiál a nářadí už máš v sýpce. Po návratu karavany můžeš naložit další bedny.' : 'Vlak je na cestě a přiveze materiál a nářadí do stodoly.'}</p>
               <div class="train-travel">
-                <div>⏳ Návrat za <strong>${Math.max(0, Math.ceil((tr.returnAt - now) / 1000))} s</strong></div>
+                <div>Návrat za <strong data-transport-until="${tr.returnAt}">${Math.max(0, Math.ceil((tr.returnAt - now) / 1000))}</strong> s</div>
                 <button class="btn-primary" id="btn-train-speed">⚡ Přivolat hned (2 💵)</button>
               </div>
             `
             : `
-              <p class="modal-info">Nalož všechny vagóny a odešli vlak pro sklo, cihly, desky a nářadí.</p>
+              <p class="modal-info">${early ? 'Nalož všechny bedny. Za vypravení karavany získáš materiál a nářadí do sýpky.' : 'Nalož všechny vagóny a odešli vlak pro materiál a nářadí.'}</p>
               <div class="crates-grid">
                 ${tr.crates
                   .map((c, idx) => {
@@ -1244,8 +1592,8 @@ export class TownshipApp {
                   .join('')}
               </div>
               <div class="modal-actions-row">
-                <button class="btn-secondary" id="btn-train-reroll">🔄 Nové bedny</button>
-                <button class="btn-primary" id="btn-train-send" ${allFilled ? '' : 'disabled'}>Odeslat vlak 🚂</button>
+                ${era.index > 0 ? '<button class="btn-secondary" id="btn-train-reroll">🔄 Nové bedny</button>' : ''}
+                <button class="btn-primary" id="btn-train-send" ${allFilled ? '' : 'disabled'}>${early ? 'Vypravit karavanu' : 'Odeslat vlak'}</button>
               </div>
             `
         }
@@ -1274,27 +1622,31 @@ export class TownshipApp {
   }
 
   private renderShipModal(): void {
+    const era = getEra(this.state.eraIndex ?? 0);
+    const early = era.index < 5;
     const now = Date.now();
     const sh = this.state.ship;
     const allFilled = sh.crates.every((c) => c.filled);
+    const tradeOpen = canUseTrade(this.state, 'ship');
 
     this.modalEl.innerHTML = `
       <div class="ts-modal">
         <div class="modal-head">
-          <h3>🚢 Nákladní loď (Přístav)</h3>
+          <h3 class="ts-transport-heading"><img src="./sprites/${era.spriteOverrides?.ship ?? 'ship'}.png" alt=""> ${early ? era.waterTransportLabel : 'Nákladní loď'}</h3>
           <button class="modal-close" id="m-close">✕</button>
         </div>
         ${
-          sh.status === 'sailing' && sh.returnAt
+          !tradeOpen ? '<div class="ts-fishing-view"><img src="./sprites/africa_canoe.png" alt=""></div><p class="modal-info">S kánoí můžeš lovit ryby. Zboží po řece začne proudit v době bronzové.</p>'
+          : sh.status === 'sailing' && sh.returnAt
             ? `
-              <p class="modal-info">Loď je na moři a brzy připluje s novou objednávkou.</p>
+              <p class="modal-info">${early ? 'Kánoe je na vodě. Po návratu přiveze novou objednávku.' : 'Loď je na moři a brzy připluje s novou objednávkou.'}</p>
               <div class="train-travel">
-                <div>⏳ Návrat za <strong>${Math.max(0, Math.ceil((sh.returnAt - now) / 1000))} s</strong></div>
+                <div>Návrat za <strong data-transport-until="${sh.returnAt}">${Math.max(0, Math.ceil((sh.returnAt - now) / 1000))}</strong> s</div>
                 <button class="btn-primary" id="btn-ship-speed">⚡ Přivolat hned (2 💵)</button>
               </div>
             `
             : `
-              <p class="modal-info">Nalož lodní bedny pro velkou odměnu mincí, T-Cash a 2× vzácný materiál!</p>
+              <p class="modal-info">Nalož všechny bedny a získej mince, bankovky a dva kusy vzácného materiálu.</p>
               <div class="crates-grid">
                 ${sh.crates
                   .map((c, idx) => {
@@ -1318,14 +1670,16 @@ export class TownshipApp {
                   .join('')}
               </div>
               <div class="modal-actions-row">
-                <button class="btn-primary" id="btn-ship-send" ${allFilled ? '' : 'disabled'}>Vypravit loď 🚢</button>
+                <button class="btn-primary" id="btn-ship-send" ${allFilled ? '' : 'disabled'}>${early ? 'Vypravit kánoi' : 'Vypravit loď'}</button>
               </div>
             `
         }
+        <div class="modal-actions-row"><button class="btn-primary btn-sm" id="btn-fishing">Rybářské místo</button></div>
       </div>
     `;
 
     this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.querySelector('#btn-fishing')?.addEventListener('click', () => this.openFishing());
     this.modalEl.querySelector('#btn-ship-speed')?.addEventListener('click', () => {
       this.handleActionResult(speedUpShip(this.state), () => audio.playChime());
       this.renderModal();
@@ -1339,6 +1693,36 @@ export class TownshipApp {
         this.handleActionResult(fillShipCrate(this.state, Number(btn.dataset.scrate)), () => audio.playPop());
         this.renderModal();
       });
+    });
+  }
+
+  private openFishing(): void {
+    this.openModal(getFishing(this.state).unlocked ? { type: 'fishing' } : { type: 'expansion', zoneId: FISHING_ZONE });
+  }
+
+  private renderFishingModal(): void {
+    const now = Date.now();
+    const { readyAt } = getFishing(this.state);
+    this.modalEl.innerHTML = `
+      <div class="ts-modal">
+        <div class="modal-head">
+          <h3>Rybářské místo</h3>
+          <button class="modal-close" id="m-close" aria-label="Zavřít rybářské místo">×</button>
+        </div>
+        <div class="ts-fishing-view"><img src="./sprites/africa_canoe.png" alt=""></div>
+        <p class="modal-info">${readyAt > now
+          ? `Další úlovek za <strong data-transport-until="${readyAt}">${Math.ceil((readyAt - now) / 1000)}</strong> s.`
+          : `Síť je připravená. Dvě ryby můžeš uskladnit a prodat za ${ITEMS.fish.sellPrice * 2} mincí.`}</p>
+        <div class="modal-actions-row">
+          <button class="btn-primary" id="btn-fish-collect" ${readyAt > now ? 'disabled' : ''}>Vytáhnout síť</button>
+          <button class="btn-secondary" id="btn-fish-barn">Otevřít stodolu</button>
+        </div>
+      </div>`;
+    this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.querySelector('#btn-fish-barn')?.addEventListener('click', () => this.openModal({ type: 'barn' }));
+    this.modalEl.querySelector('#btn-fish-collect')?.addEventListener('click', () => {
+      this.handleActionResult(collectFish(this.state), () => audio.playHarvest());
+      this.renderModal();
     });
   }
 
@@ -1427,9 +1811,8 @@ export class TownshipApp {
           <div class="play-hub-card">
             <img class="ui-ico-hub" src="./sprites/ui_battle.png" alt="${era.unitName}" />
             <strong>${era.unitName}</strong>
-            <div class="muted">Vlna ${this.state.runnerStage} • vs ${era.enemyName}</div>
-            <p>Taktický postup po cestě: rozbíjej bedny se zbraněmi, vyhýbej se pastím a poraz bosse.</p>
-            <button class="btn-primary" id="hub-go-run">HRÁT</button>
+            <p>Vyber cíl, zaplať oddíl a přivez mince nebo stavební materiál. Ve skrýši zasáhneš proti zlodějům.</p>
+            <button class="btn-primary" id="hub-go-run">Vybrat výpravu</button>
           </div>
           <div class="play-hub-card">
             <img class="ui-ico-hub" src="./sprites/ui_farmland.png" alt="Farmland Sběr" />
@@ -1469,7 +1852,7 @@ export class TownshipApp {
     });
     this.modalEl.querySelector('#hub-go-run')?.addEventListener('click', () => {
       audio.playPop();
-      this.openModal({ type: 'runner' });
+      this.openModal({ type: 'contracts' });
     });
     this.modalEl.querySelector('#hub-go-farm')?.addEventListener('click', () => {
       audio.playPop();
@@ -1477,7 +1860,9 @@ export class TownshipApp {
     });
     this.modalEl.querySelector('#hub-go-td')?.addEventListener('click', () => {
       audio.playPop();
-      this.openModal({ type: 'defense' });
+      this.updateBandits();
+      const raid = getRaidNotice(this.state, Date.now());
+      this.openModal({ type: 'defense', raid: raid?.warning ? raid : undefined });
     });
     this.modalEl.querySelectorAll<HTMLButtonElement>('[data-reward]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1599,6 +1984,7 @@ export class TownshipApp {
                   </div>
                   <strong>${def.name}</strong>
                   ${bonusPill ? `<div class="shop-bonus">${bonusPill}</div>` : ''}
+                  ${def.id === 'barracks' ? `<p class="shop-expedition-info">${def.description}</p>` : ''}
                   <div class="shop-cost">🪙 ${def.costCoins} ${matStr} ${def.popRequired ? `• 👥 ${def.popRequired}` : ''}</div>
                   <button class="btn-primary btn-sm" data-buy="${def.id}" ${locked || maxed ? 'disabled' : ''}>
                     ${locked ? `🔒 Lvl ${def.unlockLevel}` : maxed ? 'Maximum' : 'Postavit'}
@@ -1625,6 +2011,7 @@ export class TownshipApp {
     this.modalEl.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((btn) => {
       btn.addEventListener('click', () => {
         audio.playPop();
+        this.usingExpeditionTimber = false;
         this.buildDefId = btn.dataset.buy!;
         this.closeModal();
         this.updateModeBanner();
@@ -1635,24 +2022,34 @@ export class TownshipApp {
   private renderExpansionModal(zoneId: string): void {
     const zone = this.state.expansions.find((z) => z.id === zoneId);
     if (!zone) return this.closeModal();
+    const fishing = zone.id === FISHING_ZONE;
+    const river = zone.id.startsWith('e_') || zone.id === 'se_out';
+    const north = zone.id.startsWith('n_');
+    const terrain = river ? 'river' : north ? 'ridge' : 'grove';
+    const landmark = river ? 'africa_canoe' : north ? 'decor_campfire' : 'africa_baobab';
+    const available = isExpansionAvailable(this.state, zone);
 
     this.modalEl.innerHTML = `
       <div class="ts-modal">
         <div class="modal-head">
-          <h3>🗺️ Rozšíření území</h3>
+          <h3>${zone.label}</h3>
           <button class="modal-close" id="m-close">✕</button>
         </div>
-        <p class="modal-info">Chceš odemknout novou oblast <strong>${zone.label}</strong>?</p>
+        <div class="ts-fishing-view ts-region-${terrain}"><img src="./sprites/${landmark}.png" alt=""></div>
+        <p class="modal-info">${!available ? 'Tento kraj se otevře v době bronzové.' : fishing ? 'Získáš 16 stavebních polí a rybářské místo, kde se obnovuje úlovek.' : 'Získáš 16 nových stavebních polí pro svou osadu.'}</p>
         <div class="modal-actions-row">
-          <button class="btn-primary" id="btn-unlock-zone">Odemknout za ${zone.costCoins} 🪙</button>
+          ${available ? `<button class="btn-primary" id="btn-unlock-zone">Odemknout za ${zone.costCoins} 🪙</button>` : ''}
         </div>
       </div>
     `;
 
     this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
     this.modalEl.querySelector('#btn-unlock-zone')?.addEventListener('click', () => {
-      this.handleActionResult(unlockExpansion(this.state, zoneId), () => audio.playLevelUp());
-      this.closeModal();
+      this.handleActionResult(unlockExpansion(this.state, zoneId), () => {
+        audio.playLevelUp();
+        if (fishing) this.openModal({ type: 'fishing' });
+        else this.closeModal();
+      });
     });
   }
 
@@ -1744,41 +2141,37 @@ export class TownshipApp {
   private renderEraModal(): void {
     const era = getEra(this.state.eraIndex ?? 0);
     const nextEra = ERAS[era.index + 1] ?? null;
-    const stageCost = Math.round(era.monumentCostCoins * (0.6 + (this.state.monumentStage ?? 0) * 0.4));
-    const canAdvance =
-      nextEra !== null &&
-      (this.state.monumentStage ?? 0) >= 3 &&
-      this.state.level >= nextEra.minLevel;
+    const stage = this.state.monumentStage ?? 0;
+    const stageCost = monumentStageCost(era, stage);
+    const affordable = this.state.coins >= stageCost;
+    const advanceRequirement = getEraAdvanceRequirement(this.state);
 
     this.modalEl.innerHTML = `
       <div class="ts-modal ts-modal-wide">
         <div class="modal-head">
-          <h3>🏛️ Cesta civilizací — ${era.name} (${era.yearsLabel})</h3>
+          <h3>Cesta civilizací <small>${era.name}</small></h3>
           <button class="modal-close" id="m-close">✕</button>
         </div>
 
-        <div class="cloud-box" style="margin-bottom:12px">
-          <h4>${era.monumentIcon} Monument éry: ${era.monumentName} (${this.state.monumentStage ?? 0}/3)</h4>
-          <p class="modal-info">
-            Doprava: <strong>${era.landTransportLabel}</strong> &amp; <strong>${era.waterTransportLabel}</strong> •
-            Armáda: <strong>${era.unitName}</strong>
-          </p>
-          <div class="modal-actions-row">
-            ${
-              (this.state.monumentStage ?? 0) < 3
-                ? `<button class="btn-primary btn-sm" id="btn-mon-build">Postavit fázi ${(this.state.monumentStage ?? 0) + 1}/3 (${stageCost} 🪙)</button>`
-                : nextEra
-                ? `<button class="btn-primary btn-sm" id="btn-era-next" ${canAdvance ? '' : 'disabled'}>
-                    ${
-                      this.state.level < nextEra.minLevel
-                        ? `🔒 Postup do: ${nextEra.name} (vyžaduje Lvl ${nextEra.minLevel})`
-                        : `🚀 Postoupit do éry: ${nextEra.name} (+10 💵)`
-                    }
-                   </button>`
-                : `<span class="ing-ok">🏆 Nejvyšší postmoderní éra dobyta!</span>`
-            }
+        <section class="ts-monument-card" aria-label="${era.monumentName}">
+          <img class="ts-monument-art" src="./sprites/${era.spriteOverrides?.monument ?? 'house'}.png" alt="">
+          <div class="ts-monument-detail">
+            <p class="ts-monument-date">${era.yearsLabel}</p>
+            <h4>${era.monumentName}</h4>
+            <div class="ts-monument-stages" aria-label="Dokončené fáze ${stage} ze 3">
+              ${[1, 2, 3].map(step => `<span class="${step <= stage ? 'built' : ''}">${step}</span>`).join('')}
+            </div>
+            ${stage < 3
+              ? `<button class="btn-primary ts-monument-action" id="btn-mon-build" ${affordable ? '' : 'disabled'}>
+                   Postavit fázi ${stage + 1}/3 <span><img src="./minigames/coin.webp" alt="mincí"> ${stageCost}</span>
+                 </button>
+                 ${affordable ? '' : `<p class="ts-monument-date">Chybí ${stageCost - this.state.coins} mincí.</p>`}`
+              : nextEra
+                ? `<button class="btn-primary ts-monument-action" id="btn-era-next" ${advanceRequirement ? 'disabled' : ''}>Vstoupit do epochy ${nextEra.name}</button>
+                   ${advanceRequirement ? `<p class="ts-monument-date">${advanceRequirement}</p>` : ''}`
+                : '<p class="ing-ok">Dosažena poslední epocha.</p>'}
           </div>
-        </div>
+        </section>
 
         <h4 style="margin:0 0 8px;font-size:14px">⏳ Časová linie (10 ér)</h4>
         <div class="recipe-list">
@@ -1801,13 +2194,64 @@ export class TownshipApp {
 
     this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
     this.modalEl.querySelector('#btn-mon-build')?.addEventListener('click', () => {
-      this.handleActionResult(buildMonumentStage(this.state), () => audio.playBuild());
+      const result = buildMonumentStage(this.state);
+      this.handleActionResult({ ok: result.ok, message: result.message }, () => {
+        if (result.leveledUp) audio.playLevelUp();
+        else audio.playBuild();
+      });
       this.renderModal();
     });
     this.modalEl.querySelector('#btn-era-next')?.addEventListener('click', () => {
-      this.handleActionResult(advanceEra(this.state), () => audio.playLevelUp());
-      this.renderModal();
+      const { coins, tcash } = this.state;
+      const result = advanceEra(this.state);
+      this.handleActionResult({ ok: result.ok, message: result.message }, () => audio.playLevelUp());
+      if (result.ok) {
+        this.openModal({ type: 'era-arrival', coins: this.state.coins - coins, cash: this.state.tcash - tcash });
+      }
     });
+  }
+
+  private renderEraArrival(coins: number, cash: number): void {
+    const era = getEra(this.state.eraIndex);
+    const district = era.index === 1
+      ? this.state.expansions.find(zone => zone.id === BRONZE_AGE_STARTER_DISTRICT && zone.unlocked)
+      : undefined;
+    this.modalEl.innerHTML = `
+      <div class="ts-modal ts-era-arrival" role="dialog" aria-modal="true" aria-labelledby="era-arrival-title">
+        <div class="modal-head">
+          <h3 id="era-arrival-title">Nová epocha</h3>
+          <button class="modal-close" id="m-close" aria-label="Zavřít">×</button>
+        </div>
+        <div class="ts-era-arrival-hero">
+          <img src="./sprites/${era.spriteOverrides?.monument ?? 'house'}.png" alt="">
+          <div>
+            <p class="ts-monument-date">${era.yearsLabel}</p>
+            <h4>${era.name}</h4>
+            <p>Další cíl · ${era.monumentName}</p>
+          </div>
+        </div>
+        ${era.index === 1 ? `<section class="ts-era-discovery">
+          <h4>Údolí se rozrůstá</h4>
+          <p>Severní stezka II nabízí 16 stavebních polí. Nově můžeš rozšířit osadu také směrem k přístavu a na vzdálený západ.</p>
+          <p>Vyprav oslí karavanu po souši nebo člun s nákladem po řece. V Mezopotámii spojovaly tyto cesty města se vzdálenými kraji.</p>
+          <p>Na poli už můžeš vysít len. V tkalcovské dílně z něj vyrobíš plátno.</p>
+        </section>` : ''}
+        <div class="ts-era-rewards">
+          <span><img src="./minigames/coin.webp" alt="">+${coins} mincí</span>
+          <span><span class="ts-premium-seal" aria-hidden="true"></span>+${cash} drahokamů</span>
+        </div>
+        <button class="btn-primary ts-era-continue" id="btn-era-see-map">${district ? 'Ukázat nové území' : 'Zpět do osady'}</button>
+      </div>
+    `;
+    this.modalEl.querySelector('#m-close')?.addEventListener('click', () => this.closeModal());
+    const continueButton = this.modalEl.querySelector<HTMLButtonElement>('#btn-era-see-map');
+    continueButton?.addEventListener('click', () => {
+      this.closeModal();
+      if (district) {
+        this.renderer.centerCamera((district.x1 + district.x2 + 1) / 2, (district.y1 + district.y2 + 1) / 2);
+      }
+    });
+    continueButton?.focus();
   }
 
   private renderMarketModal(): void {

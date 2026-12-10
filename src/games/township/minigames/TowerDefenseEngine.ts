@@ -137,11 +137,11 @@ function buildWaveQueue(wave: number): MonkeyKind[] {
   return ['gorilla', 'runner', 'chimp', 'gorilla', 'runner', 'gorilla', 'runner', 'gorilla'];
 }
 
-export function createTdState(): TdState {
+export function createTdState(maxWaves = 4): TdState {
   return {
     phase: 'playing',
     wave: 1,
-    maxWaves: 4,
+    maxWaves,
     gold: 75,
     vaultBags: 6,
     maxVaultBags: 6,

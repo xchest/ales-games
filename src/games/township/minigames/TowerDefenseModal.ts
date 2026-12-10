@@ -11,37 +11,75 @@ import {
   upgradeTower,
 } from './TowerDefenseEngine';
 
+const RAID_TOWERS: Record<TowerKind, { name: string; icon: string; effect: string }> = {
+  sling: { name: 'Vrhači', icon: 'spear', effect: 'Rychlá střelba' },
+  ice: { name: 'Mrazivý totem', icon: 'sapphire', effect: 'Zpomaluje' },
+  cannon: { name: 'Katapult', icon: 'clay-vessel', effect: 'Zásah do skupiny' },
+};
+
+function raidIcon(asset: string): string {
+  return `<img class="td-raid-icon" src="./minigames/${asset}.webp" alt="">`;
+}
+
 export interface TowerDefenseOptions {
-  onWin: (rewards: { coins: number; challengePoints: number }) => void;
+  raid?: { loss: number; pressure: number };
+  onLoss?: () => string | void;
+  onWin: (rewards: { coins: number; challengePoints: number }) => string | void;
   onClose: () => void;
 }
 
-export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefenseOptions): void {
-  let state = createTdState();
+export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefenseOptions): () => void {
+  const raid = opts.raid;
+  let state = createTdState(raid ? 1 + raid.pressure : undefined);
+  let started = !raid;
   let selectedPadId: number | null = 0;
   let speedMult = 1;
   let rafId = 0;
   let lastTs = performance.now();
   let awarded = false;
   let destroyed = false;
+  const art = raid ? Object.fromEntries(
+    Object.entries({
+      bandit: './minigames/bandit.webp',
+      chest: './minigames/chest.webp',
+      coin: './minigames/coin.webp',
+      spear: './minigames/spear.webp',
+      sapphire: './minigames/sapphire.webp',
+      'clay-vessel': './minigames/clay-vessel.webp',
+      ground: './sprites/grass_tile.jpg',
+      tree: './sprites/africa_baobab.png',
+    }).map(([asset, src]) => {
+      const image = new Image();
+      image.src = src;
+      return [asset, image];
+    })
+  ) : {};
 
   container.classList.remove('hidden');
   container.innerHTML = `
-    <div class="ts-modal td-modal ts-modal-fullscreen">
+    <div class="ts-modal td-modal ts-modal-fullscreen ${raid ? 'td-raid' : ''}">
       <div class="modal-head">
-        <h3>🛡️ Obrana pokladnice — Tower Defense</h3>
-        <button class="modal-close" id="td-close">✕</button>
+        <h3>${raid ? 'Obrana osady' : '🛡️ Obrana pokladnice — Tower Defense'}</h3>
+        <button class="modal-close" id="td-close" aria-label="Zavřít obranu">✕</button>
       </div>
       <div class="td-hud">
         <div class="td-stat" id="td-vault">💰 Pokladnice: 6/6</div>
         <div class="td-stat" id="td-gold">🪙 Zlato: 75</div>
-        <div class="td-stat" id="td-wave">🌊 Vlna 1/4</div>
-        <button class="splash-chip-btn td-speed-btn" id="td-speed">1×</button>
+        <div class="td-stat" id="td-wave">🌊 Vlna 1/${state.maxWaves}</div>
+        <button class="splash-chip-btn td-speed-btn" id="td-speed" aria-label="Změnit rychlost obrany">1×</button>
       </div>
+      ${raid ? `<div class="td-raid-stakes">
+        <span>${raidIcon('coin')} V ohrožení <strong>${raid.loss} mincí</strong></span>
+        <span>Tlak zlodějů ${raid.pressure}/3</span>
+      </div>` : ''}
       <div class="td-canvas-wrap">
-        <canvas class="td-canvas" id="td-canvas"></canvas>
+        <canvas class="td-canvas" id="td-canvas" aria-label="Stezka k pokladnici a obranná stanoviště"${raid ? ' tabindex="-1"' : ''}></canvas>
       </div>
       <div class="td-bar" id="td-bar"></div>
+      ${raid ? `<div class="td-raid-controls">
+        <p id="td-raid-hint">Vyber <strong>+</strong> u stezky a postav obranu. Pak spusť nájezd.</p>
+        <button class="btn-primary" id="td-raid-start">Spustit nájezd</button>
+      </div>` : ''}
       <div class="m3-result-overlay hidden" id="td-result-overlay"></div>
     </div>
   `;
@@ -71,15 +109,16 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
 
   const renderBar = (): void => {
     const existing = selectedPadId !== null ? state.towers.find((t) => t.padId === selectedPadId) : undefined;
-    const padLabel = selectedPadId !== null ? `Pozice #${selectedPadId + 1}` : 'Vyber křížek na mapě';
+    const padLabel = selectedPadId !== null ? `Stanoviště ${selectedPadId + 1}` : 'Vyber křížek na mapě';
     if (existing) {
       const def = TOWER_DEFS[existing.kind];
       const upgCost = Math.round(def.cost * 0.85 * existing.level);
       const canUpg = existing.level < 3 && state.gold >= upgCost;
       barEl.innerHTML = `
-        <div class="td-bar-info">${def.icon} ${def.name} (Lvl ${existing.level}) • ${padLabel}</div>
+        <div class="td-bar-info">${raid ? raidIcon(RAID_TOWERS[existing.kind].icon) : def.icon}
+          <span>${raid ? RAID_TOWERS[existing.kind].name : def.name} · úroveň ${existing.level}<small>${padLabel}</small></span></div>
         <button class="btn-primary td-build-btn" id="td-upg" ${!canUpg ? 'disabled' : ''}>
-          ${existing.level >= 3 ? 'MAX LEVEL' : `⬆️ Vylepšit (${upgCost} 🪙)`}
+          ${existing.level >= 3 ? 'Nejvyšší úroveň' : `Vylepšit · ${upgCost} ${raid ? raidIcon('coin') : '🪙'}`}
         </button>
       `;
       barEl.querySelector('#td-upg')?.addEventListener('click', () => {
@@ -99,7 +138,10 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
         const disabled = selectedPadId === null || state.gold < def.cost;
         return `
           <button class="m3-booster-btn td-build-btn" data-td-kind="${kind}" ${disabled ? 'disabled' : ''}>
-            ${def.icon}<span>${def.name}</span><em>${def.cost}🪙</em>
+            ${raid ? raidIcon(RAID_TOWERS[kind].icon) : def.icon}
+            <span>${raid ? RAID_TOWERS[kind].name : def.name}</span>
+            ${raid ? `<small>${RAID_TOWERS[kind].effect}</small>` : ''}
+            <em>${def.cost}${raid ? raidIcon('coin') : '🪙'}</em>
           </button>
         `;
       })
@@ -124,31 +166,35 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     if (state.phase === 'won' && !awarded) {
       awarded = true;
       const rew = computeTdRewards(state);
-      opts.onWin(rew);
+      const summary = opts.onWin(rew);
       overlayEl.classList.remove('hidden');
       overlayEl.innerHTML = `
         <div class="m3-result win">
-          <div class="m3-result-crown">🏆</div>
+          <div class="m3-result-crown">${raid ? raidIcon('chest') : '🏆'}</div>
           <h4>Pokladnice ubráněna!</h4>
-          <div class="m3-result-pts">+${rew.coins} 🪙 • +${rew.challengePoints} 🏅</div>
+          <div class="m3-result-pts" id="td-reward"></div>
           <div class="modal-actions-row">
-            <button class="btn-primary m3-result-cta" id="td-replay">Hrát znovu ▶</button>
-            <button class="btn-secondary btn-sm" id="td-done">Zpět do města</button>
+            ${raid ? '' : '<button class="btn-primary m3-result-cta" id="td-replay">Hrát znovu ▶</button>'}
+            <button class="btn-secondary btn-sm" id="td-done">${raid ? 'Zpět k výpravám' : 'Zpět do města'}</button>
           </div>
         </div>
       `;
+      overlayEl.querySelector('#td-reward')!.textContent = summary ?? `+${rew.coins} 🪙 • +${rew.challengePoints} 🏅`;
     } else if (state.phase === 'lost') {
+      const summary = opts.onLoss?.();
       overlayEl.classList.remove('hidden');
       overlayEl.innerHTML = `
         <div class="m3-result lose">
-          <div class="m3-result-crown">🐒</div>
-          <h4>Opice ukradly všechno zlato!</h4>
+          <div class="m3-result-crown">${raid ? raidIcon('bandit') : '🐒'}</div>
+          <h4>${raid ? 'Obrana padla' : 'Opice ukradly všechno zlato!'}</h4>
+          ${summary ? '<p class="m3-result-pts" id="td-loss"></p>' : ''}
           <div class="modal-actions-row">
-            <button class="btn-primary m3-result-cta" id="td-replay">Zkusit znovu ▶</button>
-            <button class="btn-secondary btn-sm" id="td-done">Zpět do města</button>
+            ${raid ? '' : '<button class="btn-primary m3-result-cta" id="td-replay">Zkusit znovu ▶</button>'}
+            <button class="btn-secondary btn-sm" id="td-done">${raid ? 'Zpět k výpravám' : 'Zpět do města'}</button>
           </div>
         </div>
       `;
+      if (summary) overlayEl.querySelector('#td-loss')!.textContent = summary;
     }
     overlayEl.querySelector('#td-replay')?.addEventListener('click', () => {
       state = createTdState();
@@ -157,6 +203,17 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       renderBar();
     });
     overlayEl.querySelector('#td-done')?.addEventListener('click', cleanupAndClose);
+  };
+
+  const drawIcon = (asset: string, x: number, y: number, size: number, mirrored = false): void => {
+    const image = art[asset];
+    if (!image?.complete || !image.naturalWidth) return;
+    const height = size * image.height / image.width;
+    ctx.save();
+    ctx.translate(x, y);
+    if (mirrored) ctx.scale(-1, 1);
+    ctx.drawImage(image, -size / 2, -height / 2, size, height);
+    ctx.restore();
   };
 
   const draw = (): void => {
@@ -168,37 +225,58 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
 
     // Lush jungle meadow
     const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#4d7c0f');
-    bg.addColorStop(1, '#365314');
+    bg.addColorStop(0, raid ? '#3d5450' : '#4d7c0f');
+    bg.addColorStop(1, raid ? '#222f2d' : '#365314');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
+    if (art.ground?.complete && art.ground.naturalWidth) {
+      ctx.globalAlpha = .16;
+      ctx.drawImage(art.ground, 0, 0, w, h);
+      ctx.globalAlpha = 1;
+    }
 
     // Winding sandy path
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#92400e';
+    ctx.strokeStyle = raid ? '#45413a' : '#92400e';
     ctx.lineWidth = w * 0.11;
     ctx.beginPath();
     TD_PATH.forEach((p, idx) => (idx === 0 ? ctx.moveTo(sx(p.x), sy(p.y)) : ctx.lineTo(sx(p.x), sy(p.y))));
     ctx.stroke();
 
-    ctx.strokeStyle = '#e6cfa8';
+    ctx.strokeStyle = raid ? '#b29370' : '#e6cfa8';
     ctx.lineWidth = w * 0.085;
     ctx.beginPath();
     TD_PATH.forEach((p, idx) => (idx === 0 ? ctx.moveTo(sx(p.x), sy(p.y)) : ctx.lineTo(sx(p.x), sy(p.y))));
     ctx.stroke();
 
+    if (raid) {
+      for (const [x, y, size] of [[15, 34, .12], [75, 4, .11], [44, 37, .1], [92, 63, .14], [6, 89, .12], [29, 94, .09]]) {
+        drawIcon('tree', sx(x), sy(y), w * size);
+      }
+    }
+
     // Jungle entry & Treasury Vault
     ctx.font = `${Math.round(w * 0.065)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('🌴', sx(TD_PATH[0].x), sy(TD_PATH[0].y));
+    if (raid) {
+      ctx.fillStyle = '#fff0d4';
+      ctx.font = `700 ${Math.round(w * 0.029)}px system-ui`;
+      ctx.textAlign = 'left';
+      ctx.fillText('Vstup lupičů', sx(3), sy(10));
+      ctx.textAlign = 'center';
+    } else ctx.fillText('🌴', sx(TD_PATH[0].x), sy(TD_PATH[0].y));
     const end = TD_PATH[TD_PATH.length - 1];
     ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
     ctx.beginPath();
     ctx.arc(sx(end.x), sy(end.y), w * 0.075, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillText('🏦', sx(end.x), sy(end.y));
+    if (raid) {
+      drawIcon('chest', sx(end.x), sy(end.y), w * .18);
+      ctx.fillStyle = '#ffeac5';
+      ctx.fillText('Pokladnice', sx(end.x - 1), sy(end.y + 12));
+    } else ctx.fillText('🏦', sx(end.x), sy(end.y));
 
     // Tower pads & built towers
     for (const pad of TOWER_PADS) {
@@ -218,8 +296,8 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
         ctx.stroke();
       }
 
-      ctx.fillStyle = tower ? '#78350f' : isSel ? '#fef08a' : '#fef3c7';
-      ctx.strokeStyle = isSel ? '#f59e0b' : '#b45309';
+      ctx.fillStyle = raid ? '#243233' : tower ? '#78350f' : isSel ? '#fef08a' : '#fef3c7';
+      ctx.strokeStyle = raid ? (isSel ? '#ffda84' : '#829b99') : isSel ? '#f59e0b' : '#b45309';
       ctx.lineWidth = Math.max(2, w * 0.006);
       ctx.beginPath();
       ctx.arc(px, py, w * 0.048, 0, Math.PI * 2);
@@ -228,12 +306,13 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
 
       ctx.font = `${Math.round(w * 0.055)}px sans-serif`;
       if (tower) {
-        ctx.fillText(TOWER_DEFS[tower.kind].icon, px, py);
+        if (raid) drawIcon(RAID_TOWERS[tower.kind].icon, px, py, w * .12);
+        else ctx.fillText(TOWER_DEFS[tower.kind].icon, px, py);
         ctx.font = `bold ${Math.round(w * 0.024)}px sans-serif`;
         ctx.fillStyle = '#fef08a';
         ctx.fillText(`★${tower.level}`, px, py + w * 0.045);
       } else {
-        ctx.fillStyle = '#92400e';
+        ctx.fillStyle = raid ? '#f8ead2' : '#92400e';
         ctx.font = `bold ${Math.round(w * 0.045)}px sans-serif`;
         ctx.fillText('+', px, py);
       }
@@ -252,10 +331,17 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       }
       ctx.font = `${Math.round(w * (m.kind === 'gorilla' ? 0.068 : 0.054))}px sans-serif`;
       const icon = m.kind === 'gorilla' ? '🦍' : m.kind === 'runner' ? '🐵' : '🐒';
-      ctx.fillText(icon, mx, my);
+      if (raid) {
+        ctx.fillStyle = m.kind === 'runner' ? '#ac623a' : m.kind === 'gorilla' ? '#8b3132' : '#544137';
+        ctx.beginPath();
+        ctx.ellipse(mx, my + w * .025, w * .033, w * .013, 0, 0, Math.PI * 2);
+        ctx.fill();
+        drawIcon('bandit', mx, my, w * (m.kind === 'gorilla' ? .105 : .075), m.carryingGold);
+      } else ctx.fillText(icon, mx, my);
       if (m.carryingGold) {
         ctx.font = `${Math.round(w * 0.036)}px sans-serif`;
-        ctx.fillText('💰', mx + w * 0.03, my - w * 0.03);
+        if (raid) drawIcon('coin', mx + w * .034, my - w * .022, w * .041);
+        else ctx.fillText('💰', mx + w * 0.03, my - w * 0.03);
       }
       // HP bar
       const bw = w * 0.07;
@@ -283,9 +369,9 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       ctx.fillText(pop.text, sx(pop.x), sy(pop.y));
     }
 
-    vaultEl.textContent = `💰 Pokladnice: ${state.vaultBags}/${state.maxVaultBags}`;
-    goldEl.textContent = `🪙 Zlato: ${state.gold}`;
-    waveEl.textContent = `🌊 Vlna ${state.wave}/${state.maxWaves}`;
+    vaultEl.textContent = raid ? `Vaky ${state.vaultBags}/${state.maxVaultBags}` : `💰 Pokladnice: ${state.vaultBags}/${state.maxVaultBags}`;
+    goldEl.textContent = raid ? `Na stavbu ${state.gold}` : `🪙 Zlato: ${state.gold}`;
+    waveEl.textContent = `${raid ? '' : '🌊 '}Vlna ${state.wave}/${state.maxWaves}`;
   };
 
   canvas.addEventListener('pointerdown', (e) => {
@@ -314,16 +400,27 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     speedBtn.textContent = `${speedMult}×`;
   });
 
+  container.querySelector<HTMLButtonElement>('#td-raid-start')?.addEventListener('click', event => {
+    started = true;
+    (event.currentTarget as HTMLButtonElement).hidden = true;
+    container.querySelector('#td-raid-hint')!.textContent = 'Zasáhni lupiče s mincí, než ji odnesou. Ukradený vak spadne zpět do pokladnice.';
+    canvas.focus();
+    audio.playChime();
+  });
+
   const onVis = (): void => {
     lastTs = performance.now();
   };
   document.addEventListener('visibilitychange', onVis);
 
-  const cleanupAndClose = (): void => {
-    if (destroyed) return;
+  const dispose = (): void => {
     destroyed = true;
     cancelAnimationFrame(rafId);
     document.removeEventListener('visibilitychange', onVis);
+  };
+  const cleanupAndClose = (): void => {
+    if (destroyed) return;
+    dispose();
     opts.onClose();
   };
 
@@ -335,7 +432,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     lastTs = ts;
     const prevGold = state.gold;
     const prevPhase = state.phase;
-    for (let i = 0; i < speedMult; i++) tickTd(state, dt);
+    if (started) for (let i = 0; i < speedMult; i++) tickTd(state, dt);
     if (state.gold !== prevGold) renderBar();
     draw();
     if (state.phase !== prevPhase) renderOverlay();
@@ -345,4 +442,5 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
   renderBar();
   draw();
   rafId = requestAnimationFrame(loop);
+  return dispose;
 }

@@ -2,6 +2,12 @@ import { BUILDINGS, CROPS, ITEMS } from '../data/catalog';
 import { getEra, type EraDef, type RoadStyle } from '../data/eras';
 import { resolveBuildingSpriteKey, SPRITE_FILES } from '../data/spriteManifest';
 import {
+  CARAVAN_TRIP_MS,
+  FISHING_SPOT,
+  FISHING_ZONE,
+  getBarnUsed,
+  getFishing,
+  isExpansionAvailable,
   isRailTile,
   isTileOccupied,
   isTileUnlocked,
@@ -34,6 +40,11 @@ export interface RenderOptions {
   hoverTile: { x: number; y: number } | null;
   dragBrushCropId: string | null;
   dragHarvestActive: boolean;
+}
+
+interface RenderItem {
+  depth: number;
+  draw: () => void;
 }
 
 export class Town25DRenderer {
@@ -123,8 +134,8 @@ export class Town25DRenderer {
     this.clampCamera();
   }
 
-  public centerCamera(): void {
-    const c = this.gridToWorld(14.5, 13.5);
+  public centerCamera(x = 14.5, y = 13.5): void {
+    const c = this.gridToWorld(x, y);
     this.zoom = this.width < 600 ? 0.85 : 1.05;
     this.camX = this.width / 2 - c.x * this.zoom;
     this.camY = this.height / 2 - c.y * this.zoom - 20;
@@ -397,7 +408,7 @@ export class Town25DRenderer {
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 5]);
     for (const zone of state.expansions) {
-      if (zone.unlocked) continue;
+      if (zone.unlocked || !isExpansionAvailable(state, zone)) continue;
       const p1 = this.gridToWorld(zone.x1, zone.y1);
       const p2 = this.gridToWorld(zone.x2 + 1, zone.y1);
       const p3 = this.gridToWorld(zone.x2 + 1, zone.y2 + 1);
@@ -440,24 +451,32 @@ export class Town25DRenderer {
     // 4. Auto-connecting Roads (era-aware style) + living cars/carts
     const roads = state.buildings.filter((b) => b.defId === 'road');
     this.drawRoadNetwork(ctx, roads, era.roadStyle);
-    this.drawRoadCars(ctx, roads, t, era.roadStyle);
+    if (era.index !== 0) this.drawRoadCars(ctx, roads, t, era);
 
     // 5. Pier & Illustrated Cargo Ship / Canoe
+    this.drawFishingBank(ctx, state, t, nowMs);
     this.drawPierAndShip(ctx, state, t, nowMs, era);
 
     // 6. Collect renderables (station, train, buildings, forest trees) sorted back-to-front
     // and defer signs/badges to overlays so they are never hidden behind trees or buildings
-    interface RenderItem {
-      depth: number;
-      draw: () => void;
-    }
     const items: RenderItem[] = [];
     const overlays: Array<() => void> = [];
 
-    // Train / Caravan on y = 7 (in front of station which is drawn at y - 1.5)
+    if (era.index === 0) {
+      for (const [x, y] of [[5, 6.4], [19, 6.4]]) {
+        const { rx, ry } = this.rotateGrid(x, y);
+        items.push({
+          depth: rx + ry,
+          draw: () => this.drawSpriteAt(ctx, 'decor_campfire', x, y, 0.65),
+        });
+      }
+      this.queuePrehistoricVillagers(items, overlays, ctx, state, roads, t);
+    }
+
+    const trainX = this.getTrainX(state, nowMs, era);
     items.push({
-      depth: this.rotateGrid(13, 7).rx + this.rotateGrid(13, 7).ry + 0.1,
-      draw: () => this.drawTrain(ctx, state, t, nowMs, era),
+      depth: this.rotateGrid(trainX ?? 12.2, 7.5).rx + this.rotateGrid(trainX ?? 12.2, 7.5).ry + 0.1,
+      draw: () => this.drawTrain(ctx, state, t, nowMs, era, trainX),
     });
 
     // Locked forest wild trees, bushes/rocks & expansion locks
@@ -482,24 +501,27 @@ export class Town25DRenderer {
     }
 
     for (const zone of state.expansions) {
-      if (zone.unlocked) continue;
+      if (zone.unlocked || !isExpansionAvailable(state, zone)) continue;
       const cx = Math.floor((zone.x1 + zone.x2) / 2);
       const cy = Math.floor((zone.y1 + zone.y2) / 2);
-      overlays.push(() => this.drawExpansionSign(ctx, cx, cy, zone.costCoins));
+      const place = zone.id === FISHING_ZONE ? 'Rybářský břeh' : '';
+      overlays.push(() => this.drawExpansionSign(ctx, cx, cy, zone.costCoins, place));
     }
 
     // Era Monument at town plaza (15, 10)
     const monPos = this.rotateGrid(15, 10);
+    const monumentStage = state.monumentStage ?? 0;
+    const monumentScale = era.index === 0 && monumentStage > 0 ? 0.70 + monumentStage * 0.14 : 1.12;
     items.push({
       depth: monPos.rx + monPos.ry,
       draw: () => {
         const monKey = era.spriteOverrides?.monument ?? 'house';
-        this.drawSpriteAt(ctx, monKey, 15, 10, 1.12);
+        this.drawSpriteAt(ctx, monKey, 15, 10, monumentScale, era.index === 0 && monumentStage === 0 ? 0.54 : 1);
       },
     });
     overlays.push(() => {
       const mp = this.gridToWorld(15, 10);
-      this.drawReadyBubble(ctx, mp.x, mp.y - 96, `${state.monumentStage ?? 0}/3`, t, '#fde68a');
+      this.drawReadyBubble(ctx, mp.x, mp.y - (96 + (monumentScale - 1.12) * 105), `${monumentStage}/3`, t, '#fde68a');
     });
 
     for (const b of state.buildings) {
@@ -579,21 +601,28 @@ export class Town25DRenderer {
 
     if (era.index < 5) {
       // Ancient caravan trade trail (sand/earth path with stone markers, no steel rails)
-      ctx.strokeStyle = '#a6864f';
-      ctx.lineWidth = 32;
+      ctx.strokeStyle = '#98774d80';
+      ctx.lineWidth = 31;
       ctx.beginPath();
       ctx.moveTo(pStart.x, pStart.y);
       ctx.lineTo(pEnd.x, pEnd.y);
       ctx.stroke();
 
-      ctx.strokeStyle = '#c8a870';
-      ctx.lineWidth = 26;
+      ctx.strokeStyle = '#bb925cbc';
+      ctx.lineWidth = 23;
       ctx.beginPath();
       ctx.moveTo(pStart.x, pStart.y);
       ctx.lineTo(pEnd.x, pEnd.y);
       ctx.stroke();
 
-      ctx.fillStyle = '#78716c';
+      ctx.strokeStyle = '#dfbe8166';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(pStart.x, pStart.y - 2);
+      ctx.lineTo(pEnd.x, pEnd.y - 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#75664f';
       for (let x = -22; x < 25; x += 2.2) {
         const m1 = this.gridToWorld(x, 7.12);
         const m2 = this.gridToWorld(x + 1.1, 7.88);
@@ -846,7 +875,7 @@ export class Town25DRenderer {
     const roadSet = new Set(roads.map((r) => `${r.x},${r.y}`));
     const palette =
       style === 'trail'
-        ? { curb: '#a16207', surface: '#854d0e', line: 'rgba(254, 243, 199, 0.35)' }
+        ? { curb: '#ad8d58', surface: '#c4a374', line: 'rgba(254, 243, 199, 0.35)' }
         : style === 'clay'
         ? { curb: '#d97706', surface: '#b45309', line: 'rgba(254, 243, 199, 0.5)' }
         : style === 'stone' || style === 'cobble'
@@ -933,7 +962,8 @@ export class Town25DRenderer {
     ctx.restore();
   }
 
-  private drawRoadCars(ctx: CanvasRenderingContext2D, roads: PlacedBuilding[], t: number, style: RoadStyle): void {
+  private drawRoadCars(ctx: CanvasRenderingContext2D, roads: PlacedBuilding[], t: number, era: EraDef): void {
+    const style = era.roadStyle;
     if (roads.length < 2) return;
     const roadSet = new Map(roads.map((r) => [`${r.x},${r.y}`, r]));
     const pairs: Array<[PlacedBuilding, PlacedBuilding]> = [];
@@ -949,7 +979,8 @@ export class Town25DRenderer {
 
     for (let i = 0; i < count; i++) {
       const [a, b] = pairs[(i * 2) % pairs.length];
-      const ping = Math.abs(((t * 0.45 + i * 0.37) % 2) - 1);
+      const cycle = (t * 0.45 + i * 0.37) % 2;
+      const ping = Math.abs(cycle - 1);
       const gx = a.x + (b.x - a.x) * ping;
       const gy = a.y + (b.y - a.y) * ping;
       const p = this.gridToWorld(gx, gy);
@@ -980,6 +1011,143 @@ export class Town25DRenderer {
         ctx.fillRect(p.x - 3.5, cy - 3.5, 7, 3.5);
       }
       ctx.restore();
+    }
+  }
+
+  private queuePrehistoricVillagers(items: RenderItem[], overlays: Array<() => void>, ctx: CanvasRenderingContext2D, state: TownshipState, roads: PlacedBuilding[], t: number): void {
+    const rows = new Map<number, PlacedBuilding[]>();
+    for (const road of roads) {
+      const row = rows.get(road.y);
+      if (row) row.push(road);
+      else rows.set(road.y, [road]);
+    }
+    const route = [...rows.values()].sort((a, b) => b.length - a.length)[0]?.sort((a, b) => a.x - b.x) ?? [];
+    if (route.length < 2) return;
+    const segments = route.slice(0, -1).filter((road, i) => route[i + 1].x === road.x + 1);
+    if (!segments.length) return;
+    // Keep the walk continuous even if a player removes a section of the starting road.
+    let first = segments[0];
+    let last = first;
+    let runStart = first;
+    for (let i = 1; i < segments.length; i++) {
+      if (segments[i].x !== segments[i - 1].x + 1) runStart = segments[i];
+      if (segments[i].x - runStart.x > last.x - first.x) {
+        first = runStart;
+        last = segments[i];
+      }
+    }
+    const sprites = ['prehistoric_porter_walk', 'africa_hunter'];
+    for (let i = 0; i < sprites.length; i++) {
+      const art = this.sprites.get(sprites[i]);
+      if (!art) continue;
+      const phase = (t * 0.06 + i * 0.47) % 2;
+      const gx = first.x + (last.x + 1 - first.x) * (1 - Math.abs(phase - 1));
+      const gy = first.y + (i === 0 ? 0.17 : -0.17);
+      const p = this.gridToWorld(gx, gy);
+      const { rx, ry } = this.rotateGrid(gx, gy);
+      const feet = p.y + TILE_H * 0.58;
+      items.push({
+        depth: rx + ry,
+        draw: () => {
+          ctx.save();
+          ctx.fillStyle = '#152c215c';
+          ctx.beginPath();
+          ctx.ellipse(p.x, feet, 8, 3.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.translate(p.x, i === 0 ? feet : feet - Math.abs(Math.sin(t * 9)) * 2.5);
+          const direction = Math.sign(this.gridToWorld(gx + 1, gy).x - p.x);
+          ctx.scale(direction * (phase < 1 ? 1 : -1), 1);
+          const h = 44;
+          if (i === 0) {
+            const frame = Math.floor(t * 7) % 4;
+            const frameSize = art.width / 2;
+            ctx.drawImage(art, (frame % 2) * frameSize, Math.floor(frame / 2) * frameSize,
+              frameSize, frameSize, -h / 2, -h, h, h);
+          } else {
+            const w = h * art.width / art.height;
+            ctx.drawImage(art, -w / 2, -h, w, h);
+          }
+          ctx.restore();
+        },
+      });
+      if (Math.floor(t / 7) % sprites.length !== i || t % 7 > 3.8) continue;
+      const line = i === 1
+        ? (state.palisadeExpedition ?? 0) < 3 ? 'Chybí nám palisáda.' : 'Palisáda drží.'
+        : getBarnUsed(state) >= state.barnCapacity ? 'Ve stodole už není místo.'
+          : state.train.status === 'traveling' ? 'Karavana je na cestě.'
+          : (state.inventory.wheat ?? 0) < 3 ? 'Dochází nám obilí.' : 'Máme obilí na cestu.';
+      overlays.push(() => this.drawMapMessage(ctx, p.x, feet - 51, line, '#f4f0dc', true));
+    }
+  }
+
+  private drawMapMessage(ctx: CanvasRenderingContext2D, x: number, y: number, message: string, color: string, speech = false): void {
+    ctx.save();
+    ctx.translate(x, y);
+    const scale = 1 / Math.min(1, this.zoom);
+    ctx.scale(scale, scale);
+    ctx.font = '650 13px system-ui, sans-serif';
+    const width = ctx.measureText(message).width + 20;
+    ctx.fillStyle = '#172d29ed';
+    ctx.strokeStyle = speech ? '#719487' : '#b9955d';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(-width / 2, -25, width, 25, 8);
+    ctx.fill();
+    ctx.stroke();
+    if (speech) {
+      ctx.beginPath();
+      ctx.moveTo(-4, -1);
+      ctx.lineTo(0, 4);
+      ctx.lineTo(4, -1);
+      ctx.fill();
+    }
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(message, 0, -12);
+    ctx.restore();
+  }
+
+  private drawFishingBank(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, now: number): void {
+    const { unlocked, readyAt } = getFishing(state);
+    const { x, y } = FISHING_SPOT;
+    for (const [gx, gy] of [[25.6, y - 2], [25.9, y - 1.2], [25.7, y + 0.8], [25.45, y + 1.2]]) {
+      const p = this.gridToWorld(gx, gy);
+      ctx.save();
+      ctx.translate(p.x, p.y + 16);
+      for (let i = -2; i <= 2; i++) {
+        const sway = Math.sin(t * 2 + i + gx) * 2;
+        ctx.strokeStyle = i % 2 === 0 ? '#637d46' : '#b4ab64';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(i * 3, 0);
+        ctx.quadraticCurveTo(i * 4, -10, i * 5 + sway, -23 + Math.abs(i * 3));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    for (let i = 0; i < 3; i++) {
+      const p = this.gridToWorld(x + 0.45 + i * 0.42, y + Math.sin(t * 0.55 + i * 1.9) * 0.65);
+      ctx.save();
+      ctx.translate(p.x, p.y + 12);
+      ctx.fillStyle = '#153e4cbe';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 7, 3, -0.28, 0, Math.PI * 2);
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(-11, -2);
+      ctx.lineTo(-10, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#d7f4df88';
+      ctx.beginPath();
+      const ripple = 7 + (t * 5 + i * 4) % 8;
+      ctx.ellipse(3, -2, ripple, ripple * 0.36, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (unlocked) {
+      const p = this.gridToWorld(x, y);
+      this.drawMapMessage(ctx, p.x, p.y - 6, readyAt <= now ? 'Síť plná' : 'Síť se plní', '#b9f1d2');
     }
   }
 
@@ -1046,7 +1214,25 @@ export class Town25DRenderer {
     const cx = p.x;
     const cy = p.y + TILE_H * 0.55;
     ctx.save();
-    if ((gx + gy) % 2 === 0) {
+    if (gx >= 21 || gy >= 21) {
+      ctx.lineWidth = 1.7;
+      ctx.lineCap = 'round';
+      for (let i = -3; i <= 3; i++) {
+        const sway = Math.sin(t * 1.7 + gx + i) * 2;
+        const height = 13 - Math.abs(i) * 2 + (gy + i * i) % 5;
+        ctx.strokeStyle = i % 2 === 0 ? '#758855' : '#bdad68';
+        ctx.beginPath();
+        ctx.moveTo(cx + i * 2, cy);
+        ctx.quadraticCurveTo(cx + i * 4, cy - height * 0.6, cx + i * 5 + sway, cy - height);
+        ctx.stroke();
+        if (gy >= 21 && i % 2 === 0) {
+          ctx.fillStyle = '#e0cf98';
+          ctx.beginPath();
+          ctx.arc(cx + i * 5 + sway, cy - height - 1, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (gy >= 8 && (gx + gy) % 2 === 0) {
       const sway = Math.sin(t * 1.8 + gx) * 1.2;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
       ctx.beginPath();
@@ -1066,6 +1252,7 @@ export class Town25DRenderer {
       ctx.fillStyle = '#78716c';
       ctx.beginPath();
       ctx.ellipse(cx, cy, 8, 5, -0.15, 0, Math.PI * 2);
+      ctx.ellipse(cx + 8, cy + 2, 4, 2.5, 0.16, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -1103,23 +1290,40 @@ export class Town25DRenderer {
     ctx.restore();
   }
 
-  private drawTrain(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, nowMs: number, era: EraDef): void {
-    let trainX = 12.2;
-    if (state.train.status === 'traveling' && state.train.returnAt) {
-      const frac = 1 - Math.max(0, state.train.returnAt - nowMs) / 75000;
-      if (frac < 0.25) trainX = 12.2 + frac * 4 * 14;
-      else if (frac > 0.75) trainX = -3 + (frac - 0.75) * 4 * 15.2;
-      else return;
-    }
+  private getTrainX(state: TownshipState, now: number, era: EraDef): number | undefined {
+    if (state.train.status !== 'traveling' || !state.train.returnAt) return 12.2;
+    const progress = 1 - Math.min(1, Math.max(0, state.train.returnAt - now) / CARAVAN_TRIP_MS);
+    if (era.index === 0) return 12.2 + Math.sin(progress * Math.PI) * 11;
+    if (progress < 0.25) return 12.2 + progress * 56;
+    if (progress > 0.75) return -3 + (progress - 0.75) * 60.8;
+  }
 
+  private drawTrain(ctx: CanvasRenderingContext2D, state: TownshipState, t: number, nowMs: number, era: EraDef, trainX: number | undefined): void {
+    if (trainX === undefined) return;
     const p = this.gridToWorld(trainX, 7.5);
     const trainKey = era.spriteOverrides?.train ?? 'train';
     const trainImg = this.sprites.get(trainKey);
     ctx.save();
     if (trainImg) {
-      const w = trainKey === 'africa_caravan' ? 120 : 138;
+      const caravan = trainKey === 'africa_caravan';
+      const w = caravan ? 139 : 138;
       const h = (trainImg.height / trainImg.width) * w;
-      ctx.drawImage(trainImg, p.x - w / 2, p.y - h * 0.76, w, h);
+      if (era.index === 0 && state.train.returnAt && state.train.status === 'traveling') {
+        const returning = state.train.returnAt - nowMs < CARAVAN_TRIP_MS / 2;
+        const direction = Math.sign(this.gridToWorld(trainX + 1, 7.5).x - p.x);
+        for (let i = 0; i < 4; i++) {
+          const age = (t + i * 0.23) % 0.92;
+          ctx.fillStyle = `rgba(225, 193, 128, ${(1 - age) * 0.45})`;
+          ctx.beginPath();
+          ctx.ellipse(p.x - direction * (returning ? -1 : 1) * (18 + age * 45), p.y + 21 - age * 7, 4 + age * 7, 2 + age * 4, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.translate(p.x, p.y + Math.sin(t * 7) * 1.1);
+        ctx.scale(direction * (returning ? -1 : 1), 1);
+        ctx.drawImage(trainImg, -w / 2, -h * 0.76, w, h);
+      } else {
+        ctx.drawImage(trainImg, p.x - w / 2, p.y - h * 0.76, w, h);
+      }
     }
 
     // Steam puff only for steam/modern train, not ancient caravan
@@ -1134,8 +1338,12 @@ export class Town25DRenderer {
     ctx.restore();
   }
 
-  private drawExpansionSign(ctx: CanvasRenderingContext2D, gx: number, gy: number, cost: number): void {
+  private drawExpansionSign(ctx: CanvasRenderingContext2D, gx: number, gy: number, cost: number, place: string): void {
     const p = this.gridToWorld(gx, gy);
+    if (place) {
+      this.drawMapMessage(ctx, p.x, p.y + 20, `${place} · ${cost}`, '#fce0a2');
+      return;
+    }
     ctx.save();
     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
     ctx.strokeStyle = '#fbbf24';
@@ -1237,7 +1445,27 @@ export class Town25DRenderer {
           crop?.id === 'corn' || crop?.id === 'carrot' || crop?.id === 'potato'
             ? 'field_corn'
             : 'field_wheat';
-        this.drawSpriteAt(ctx, cropSprite, b.x, b.y, 1.12);
+        this.drawSpriteAt(ctx, crop?.id === 'flax' ? 'field_empty' : cropSprite, b.x, b.y, 1.12);
+
+        if (crop?.id === 'flax') {
+          ctx.save();
+          ctx.strokeStyle = '#66834c';
+          ctx.fillStyle = crop.color;
+          ctx.lineWidth = 2;
+          for (let i = 0; i < 9; i++) {
+            const x = p.x + (i % 3 - 1) * 13 + Math.floor(i / 3) * 4 - 4;
+            const y = p.y + 16 + Math.floor(i / 3) * 7 - (i % 3) * 3;
+            const sway = Math.sin(t * 2 + i) * 1.6;
+            ctx.beginPath();
+            ctx.moveTo(x, y + 6);
+            ctx.lineTo(x + sway, y - 5);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(x + sway, y - 5, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
 
         if (crop?.id === 'strawberry' || crop?.id === 'tomato') {
           ctx.fillStyle = '#ef4444';
@@ -1314,6 +1542,15 @@ export class Town25DRenderer {
 
     const drawY = b.defId === 'station' ? b.y - 1.5 : b.y;
     this.drawSpriteAt(ctx, spriteKey, b.x, drawY, scale);
+    if (era.index === 0 && b.defId === 'station') {
+      const post = this.gridToWorld(b.x, drawY);
+      this.drawSpriteAt(ctx, 'decor_campfire', b.x - 0.85, drawY + 0.28, 0.63);
+      overlays.push(() => this.drawMapMessage(
+        ctx, post.x, post.y - 38,
+        state.train.status === 'traveling' ? 'Karavana na cestě' : 'Stanice karavany',
+        '#fce0a2',
+      ));
+    }
 
     // Active factory smoke puffs
     if (b.factory && b.factory.queue.length > 0) {

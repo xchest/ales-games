@@ -73,8 +73,8 @@ export const ERAS: EraDef[] = [
   {
     index: 1,
     id: 'mesopotamia',
-    name: 'Mezopotámie',
-    yearsLabel: '3 500 př. n. l.',
+    name: 'Doba bronzová · Mezopotámie',
+    yearsLabel: 'kolem 2 000 př. n. l.',
     monumentName: 'Velký zikkurat',
     monumentIcon: '🏛️',
     monumentCostCoins: 160,
@@ -84,7 +84,7 @@ export const ERAS: EraDef[] = [
     groundTint: 'rgba(217, 119, 6, 0.08)',
     landTransportLabel: 'Oslí karavana',
     waterTransportLabel: 'Rákosový člun',
-    unitName: 'Sumerský oddíl',
+    unitName: 'Mezopotámský oddíl',
     enemyName: 'Nájezdníci z hor',
     match3Icons: ['🏺', '🌾', '🧱', '🍇', '🔥', '💎'],
     spriteOverrides: {
@@ -267,4 +267,8 @@ export const ERAS: EraDef[] = [
 
 export function getEra(eraIndex: number): EraDef {
   return ERAS[Math.max(0, Math.min(ERAS.length - 1, eraIndex))];
+}
+
+export function monumentStageCost(era: EraDef, completedStages: number): number {
+  return Math.round(era.monumentCostCoins * (0.6 + completedStages * 0.4));
 }

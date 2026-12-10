@@ -62,8 +62,10 @@ async function run() {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto(`${BASE_URL}?vp=${vp.name}#match3`, { waitUntil: 'networkidle' });
       await page.locator('[data-sb] em').first().waitFor({ timeout: 5000 });
-      const prices = await page.locator('[data-sb] em').allTextContents();
-      assert.deepEqual(prices, ['40🪙', '40🪙', '60🪙', '100🪙'], 'Booster prices must render');
+      const priceLabels = page.locator('[data-sb] em');
+      const prices = (await priceLabels.allTextContents()).map(price => price.trim());
+      assert.deepEqual(prices, ['40', '40', '60', '100'], 'Booster prices must render');
+      assert.equal(await priceLabels.getByRole('img', { name: 'mincí' }).count(), prices.length);
       await page.locator('#m3-start-btn').click();
       await page.waitForTimeout(150);
 

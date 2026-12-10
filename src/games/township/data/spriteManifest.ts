@@ -26,6 +26,8 @@ export const SPRITE_FILES = [
   'africa_caravan',
   'africa_corral',
   'africa_canoe',
+  'africa_hunter',
+  'prehistoric_porter_walk',
   'meso_ziggurat',
   'meso_house',
   'mil_barracks',

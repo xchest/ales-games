@@ -1,72 +1,89 @@
 import { audio } from '../../../shared/audio';
 
+const ART = './minigames/';
+const MOTION = { match: 430, power: 760, break: 560, gap: 175, drop: 650, mix: 690 };
+const coinIcon = `<img src="${ART}coin.webp" class="minigame-coin" alt="mincí">`;
 const TILE_VISUALS = [
-  {
-    id: 'amber',
-    bg: 'linear-gradient(145deg, #fef08a 0%, #f59e0b 100%)',
-    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g0" cx="35%" cy="30%"><stop offset="0%" stop-color="#fffbeb"/><stop offset="60%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#b45309"/></radialGradient></defs><polygon points="18,4 31,13 26,30 10,30 5,13" fill="url(#g0)" stroke="#78350f" stroke-width="2" stroke-linejoin="round"/><polygon points="18,8 25,14 22,25 14,25 11,14" fill="rgba(255,255,255,0.35)"/></svg>`,
-  },
-  {
-    id: 'ruby',
-    bg: 'linear-gradient(145deg, #fecaca 0%, #ef4444 100%)',
-    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g1" cx="35%" cy="30%"><stop offset="0%" stop-color="#ffe4e6"/><stop offset="60%" stop-color="#f43f5e"/><stop offset="100%" stop-color="#9f1239"/></radialGradient></defs><path d="M18 31C18 31 5 22 5 13a7 7 0 0 1 13-3.5A7 7 0 0 1 31 13c0 9-13 18-13 18z" fill="url(#g1)" stroke="#881337" stroke-width="2"/><ellipse cx="12" cy="12" rx="3" ry="1.8" transform="rotate(-30 12 12)" fill="rgba(255,255,255,0.65)"/></svg>`,
-  },
-  {
-    id: 'emerald',
-    bg: 'linear-gradient(145deg, #bbf7d0 0%, #22c55e 100%)',
-    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g2" cx="35%" cy="30%"><stop offset="0%" stop-color="#ecfdf5"/><stop offset="60%" stop-color="#34d399"/><stop offset="100%" stop-color="#047857"/></radialGradient></defs><rect x="7" y="6" width="22" height="24" rx="6" fill="url(#g2)" stroke="#064e3b" stroke-width="2"/><rect x="11" y="10" width="14" height="16" rx="3" fill="rgba(255,255,255,0.28)"/><circle cx="13" cy="12" r="2.2" fill="rgba(255,255,255,0.7)"/></svg>`,
-  },
-  {
-    id: 'sapphire',
-    bg: 'linear-gradient(145deg, #bae6fd 0%, #0284c7 100%)',
-    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g3" cx="35%" cy="30%"><stop offset="0%" stop-color="#f0f9ff"/><stop offset="60%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#0369a1"/></radialGradient></defs><path d="M18 4c6 8 11 13 11 19a11 11 0 1 1-22 0c0-6 5-11 11-19z" fill="url(#g3)" stroke="#0c4a6e" stroke-width="2"/><ellipse cx="14" cy="20" rx="2.5" ry="4.5" transform="rotate(-18 14 20)" fill="rgba(255,255,255,0.55)"/></svg>`,
-  },
-  {
-    id: 'sun',
-    bg: 'linear-gradient(145deg, #fed7aa 0%, #ea580c 100%)',
-    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g4" cx="35%" cy="30%"><stop offset="0%" stop-color="#fff7ed"/><stop offset="60%" stop-color="#fb923c"/><stop offset="100%" stop-color="#9a3412"/></radialGradient></defs><circle cx="18" cy="18" r="12" fill="url(#g4)" stroke="#7c2d12" stroke-width="2"/><polygon points="18,9 21,15 27,15 22,19 24,25 18,21 12,25 14,19 9,15 15,15" fill="rgba(255,255,255,0.5)"/></svg>`,
-  },
-  {
-    id: 'amethyst',
-    bg: 'linear-gradient(145deg, #ddd6fe 0%, #7c3aed 100%)',
-    svg: `<svg viewBox="0 0 36 36" class="m3-svg"><defs><radialGradient id="g5" cx="35%" cy="30%"><stop offset="0%" stop-color="#f5f3ff"/><stop offset="60%" stop-color="#a78bfa"/><stop offset="100%" stop-color="#5b21b6"/></radialGradient></defs><polygon points="18,3 31,18 18,33 5,18" fill="url(#g5)" stroke="#4c1d95" stroke-width="2" stroke-linejoin="round"/><polygon points="18,8 25,18 18,28 11,18" fill="rgba(255,255,255,0.32)"/></svg>`,
-  },
-];
+  { id: 'amber', name: 'Jantar' },
+  { id: 'ruby', name: 'Rubín' },
+  { id: 'emerald', name: 'Zelený kámen' },
+  { id: 'sapphire', name: 'Modrý kámen' },
+  { id: 'sun', name: 'Karneol' },
+  { id: 'amethyst', name: 'Ametyst' },
+].map(tile => ({
+  ...tile,
+  icon: `<img class="m3-piece" src="${ART}${tile.id}.webp" alt="" draggable="false">`,
+}));
 
 type SpecialKind = 'none' | 'rocket_h' | 'rocket_v' | 'bomb' | 'helicopter' | 'rainbow';
 type StartBooster = 'rocket_h' | 'bomb' | 'helicopter' | 'rainbow';
-type ActiveTool = 'hammer' | 'row' | 'col' | null;
+type TargetTool = 'hammer' | 'row' | 'col';
+type BoardPosition = { r: number; c: number };
+const LOCK_ICON = `<svg viewBox="0 0 32 32" aria-hidden="true">
+  <path d="M9 15V10a7 7 0 0 1 14 0v5" fill="none" stroke="#382418" stroke-width="5.5"/>
+  <path d="M9 15V10a7 7 0 0 1 14 0v5" fill="none" stroke="#f8d99a" stroke-width="3"/>
+  <path d="M6 14H26L28 17V26L25 29H7L4 26V17Z" fill="#c58a42" stroke="#382418" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M7 16h18l1 2H6z" fill="#ffe2a6"/>
+  <path d="M6 25h20l-2 2H8z" fill="#895027"/>
+  <path d="M18 21a2 2 0 1 0-3.1 1.7L14 25h4l-.9-2.3A2 2 0 0 0 18 21Z" fill="#382418"/>
+</svg>`;
 
-const SPECIAL_VISUALS: Record<Exclude<SpecialKind, 'none'>, { bg: string; svg: string }> = {
-  rocket_h: {
-    bg: 'linear-gradient(145deg, #1e3a8a 0%, #0f172a 100%)',
-    svg: `<svg viewBox="0 0 40 40" class="m3-svg m3-sp-svg"><defs><linearGradient id="rh" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#f87171"/><stop offset="50%" stop-color="#f8fafc"/><stop offset="100%" stop-color="#ef4444"/></linearGradient></defs><polygon points="3,20 11,13 11,17 29,17 29,13 37,20 29,27 29,23 11,23 11,27" fill="url(#rh)" stroke="#fef08a" stroke-width="1.8" stroke-linejoin="round"/><rect x="14" y="15" width="12" height="10" rx="3" fill="#dc2626" stroke="#ffffff" stroke-width="1.4"/><polygon points="5,20 10,16 10,24" fill="#fef08a"/><polygon points="35,20 30,16 30,24" fill="#fef08a"/></svg>`,
-  },
-  rocket_v: {
-    bg: 'linear-gradient(145deg, #1e3a8a 0%, #0f172a 100%)',
-    svg: `<svg viewBox="0 0 40 40" class="m3-svg m3-sp-svg"><defs><linearGradient id="rv" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#f87171"/><stop offset="50%" stop-color="#f8fafc"/><stop offset="100%" stop-color="#ef4444"/></linearGradient></defs><polygon points="20,3 27,11 23,11 23,29 27,29 20,37 13,29 17,29 17,11 13,11" fill="url(#rv)" stroke="#fef08a" stroke-width="1.8" stroke-linejoin="round"/><rect x="15" y="14" width="10" height="12" rx="3" fill="#dc2626" stroke="#ffffff" stroke-width="1.4"/><polygon points="20,5 16,10 24,10" fill="#fef08a"/><polygon points="20,35 16,30 24,30" fill="#fef08a"/></svg>`,
-  },
-  helicopter: {
-    bg: 'linear-gradient(145deg, #065f46 0%, #064e3b 100%)',
-    svg: `<svg viewBox="0 0 40 40" class="m3-svg m3-sp-svg"><circle cx="20" cy="22" r="10" fill="#fbbf24" stroke="#fef3c7" stroke-width="2"/><circle cx="20" cy="22" r="5" fill="#10b981" stroke="#ffffff" stroke-width="1.5"/><g class="m3-rotor"><rect x="4" y="18" width="32" height="4" rx="2" fill="#fef08a" stroke="#78350f" stroke-width="1.2"/><rect x="18" y="4" width="4" height="32" rx="2" fill="#fef08a" stroke="#78350f" stroke-width="1.2"/></g><circle cx="20" cy="20" r="3.5" fill="#ffffff" stroke="#b45309" stroke-width="1.5"/></svg>`,
-  },
-  bomb: {
-    bg: 'linear-gradient(145deg, #7f1d1d 0%, #450a0a 100%)',
-    svg: `<svg viewBox="0 0 40 40" class="m3-svg m3-sp-svg"><rect x="8" y="13" width="7" height="21" rx="2.5" fill="#ef4444" stroke="#fee2e2" stroke-width="1.4"/><rect x="16.5" y="11" width="7" height="23" rx="2.5" fill="#dc2626" stroke="#fef08a" stroke-width="1.5"/><rect x="25" y="13" width="7" height="21" rx="2.5" fill="#ef4444" stroke="#fee2e2" stroke-width="1.4"/><rect x="7" y="21" width="26" height="4.5" rx="1.5" fill="#1e293b" stroke="#fbbf24" stroke-width="1"/><path d="M20 11 C20 6, 25 5, 28 7" fill="none" stroke="#fde68a" stroke-width="2" stroke-linecap="round"/><polygon points="29,3 31,7 35,7 32,9 33,13 29,10 25,13 26,9 23,7 27,7" fill="#fef08a"/></svg>`,
-  },
-  rainbow: {
-    bg: 'linear-gradient(135deg, #f43f5e, #f59e0b, #22c55e, #38bdf8, #a855f7)',
-    svg: `<svg viewBox="0 0 40 40" class="m3-svg m3-sp-svg"><defs><radialGradient id="rb" cx="35%" cy="30%"><stop offset="0%" stop-color="#ffffff"/><stop offset="45%" stop-color="#fde047"/><stop offset="100%" stop-color="#a855f7"/></radialGradient></defs><circle cx="20" cy="20" r="14" fill="url(#rb)" stroke="#ffffff" stroke-width="2.2"/><polygon points="20,6 23,17 34,20 23,23 20,34 17,23 6,20 17,17" fill="rgba(255,255,255,0.85)"/><circle cx="20" cy="20" r="4" fill="#ffffff"/></svg>`,
-  },
+function isMovable(cell: Cell | null | undefined): cell is Cell {
+  return Boolean(cell && !cell.blocked && cell.kind >= 0 && !cell.chained);
+}
+
+const TOOL_LABELS = {
+  hammer: 'Kladivo',
+  row: 'Řádek',
+  col: 'Sloupec',
+  shuffle: 'Míchat',
+};
+const TOOL_PROMPTS: Record<TargetTool, string> = {
+  hammer: 'Vyber jedno pole.',
+  row: 'Vyber pole v řádku, který chceš vyčistit.',
+  col: 'Vyber pole ve sloupci, který chceš vyčistit.',
 };
 
-const SPECIAL_TIPS: Record<Exclude<SpecialKind, 'none'>, string> = {
-  helicopter: '🚁 Dron — posuň o 1 pole, 2× klikni pro start, nebo spoj s pomocníkem!',
-  rocket_h: '🚀 Raketa (řádek) — posuň o 1 pole, 2× klikni, nebo spoj s pomocníkem!',
-  rocket_v: '🚀 Raketa (sloupec) — posuň o 1 pole, 2× klikni, nebo spoj s pomocníkem!',
-  bomb: '🧨 Dynamit (výbuch 5×5) — posuň o 1 pole, 2× klikni, nebo spoj s pomocníkem!',
-  rainbow: '🪩 Discokoule — prohoď s barvou, 2× klikni, nebo spoj s pomocníkem!',
+function inToolTarget(tool: TargetTool, origin: BoardPosition, cell: BoardPosition): boolean {
+  return (tool === 'col' || origin.r === cell.r) && (tool === 'row' || origin.c === cell.c);
+}
+
+const ANCIENT_HELPERS = {
+  rocket_h: ['Oštěp', 'Vyčistí řádek.'],
+  rocket_v: ['Oštěp', 'Vyčistí sloupec.'],
+  helicopter: ['Lovec', 'Zasáhne sousední kameny a jeden vzdálený cíl.'],
+  bomb: ['Hliněná nádoba', 'Vyčistí okolí 5 × 5.'],
+  rainbow: ['Sluneční amulet', 'Vyčistí nejčastější barvu. Při sérii výher může vyčistit dvě.'],
 };
+const MODERN_HELPERS = {
+  ...ANCIENT_HELPERS,
+  rocket_h: ['Vodorovná střela', 'Vyčistí řádek.'],
+  rocket_v: ['Svislá střela', 'Vyčistí sloupec.'],
+  helicopter: ['Dron', ANCIENT_HELPERS.helicopter[1]],
+  bomb: ['Dynamit', ANCIENT_HELPERS.bomb[1]],
+  rainbow: ['Discokoule', ANCIENT_HELPERS.rainbow[1]],
+};
+const TOOL_DETAILS = {
+  hammer: 'Rozbije obsah jednoho vybraného pole.',
+  row: 'Vyčistí celý vybraný řádek.',
+  col: 'Vyčistí celý vybraný sloupec.',
+  shuffle: 'Přeskupí kameny, aniž utratíš tah.',
+};
+const TOOL_IMAGES = {
+  prehistoric: { hammer: 'club', row: 'spear', col: 'spear', shuffle: 'shaman' },
+  historic: { hammer: 'hammer', row: 'spear', col: 'spear', shuffle: 'shaman' },
+  modern: { hammer: 'hammer', row: 'arrow', col: 'arrow', shuffle: null },
+};
+
+function artImage(asset: string, cssClass: string): string {
+  return `<img class="${cssClass}" src="${ART}${asset}.webp" alt="" draggable="false">`;
+}
+
+function goalCounter(icon: string, label: string, remaining: number): string {
+  return `<div class="m3-goal-row" title="${label}">
+    ${icon}<strong aria-label="${label}, zbývá ${remaining}">${remaining === 0 ? '✓' : remaining}</strong>
+  </div>`;
+}
 
 const BOOSTER_PRICES: Record<StartBooster, number> = {
   helicopter: 40,
@@ -94,9 +111,11 @@ interface Cell {
 }
 
 export interface Match3Options {
+  expedition?: boolean;
+  onContinue?: () => void;
   level: number;
   streak: number;
-  eraIcons?: string[];
+  eraIndex?: number;
   coins?: number;
   onSpendCoins?: (amount: number) => boolean;
   tcash: number;
@@ -105,15 +124,150 @@ export interface Match3Options {
   onClose: () => void;
 }
 
-export function openMatch3Modal(container: HTMLElement, opts: Match3Options): void {
+export function openMatch3Modal(container: HTMLElement, opts: Match3Options): () => void {
+  const expedition = opts.expedition;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const era = (opts.eraIndex ?? 0) === 0 ? 'prehistoric' : (opts.eraIndex ?? 0) < 8 ? 'historic' : 'modern';
+  const helpers = era === 'modern' ? MODERN_HELPERS : ANCIENT_HELPERS;
+  const toolLabels = era === 'modern' ? TOOL_LABELS : {
+    hammer: era === 'prehistoric' ? 'Kyj' : 'Kladivo',
+    row: 'Oštěp · řádek',
+    col: 'Oštěp · sloupec',
+    shuffle: 'Šaman',
+  };
+  const helperAssets = era === 'modern'
+    ? { rocket_h: 'arrow', rocket_v: 'arrow', helicopter: 'drone', bomb: 'clay-vessel', rainbow: 'sun' }
+    : { rocket_h: 'spear', rocket_v: 'spear', helicopter: 'hunter', bomb: 'clay-vessel', rainbow: 'sun' };
+
+  function stoneGlyph(kind: Exclude<SpecialKind, 'none'> | 'orb'): string {
+    if (era === 'modern' && (kind === 'bomb' || kind === 'rainbow')) {
+      return `<span class="m3-piece expedition-glyph ${kind}" aria-hidden="true"></span>`;
+    }
+    return artImage(kind === 'orb' ? 'orb' : helperAssets[kind], `m3-piece m3-piece-${kind}`);
+  }
+
+  function toolIcon(tool: keyof typeof TOOL_LABELS): string {
+    const asset = TOOL_IMAGES[era][tool];
+    return asset
+      ? artImage(asset, `m3-tool-icon m3-tool-${tool} ${tool === 'col' ? 'm3-vertical' : ''}`)
+      : '<span class="m3-tool-icon m3-tool-shuffle" aria-hidden="true">⤨</span>';
+  }
+
+  function rulesTiles(board: string, icon = ''): string {
+    const stones = { r: TILE_VISUALS[1].icon, b: TILE_VISUALS[2].icon };
+    return `<div class="m3-rules-diagram" aria-hidden="true">${icon}<div class="m3-mini-board">${[...board].map(mark => {
+      const art = mark === 'b' ? stones.b : mark === '·' || mark === '*' ? '' : stones.r;
+      return `<span class="${mark === 'i' ? 'm3-mini-ice' : mark === '*' ? 'm3-mini-hit' : ''}">${art}${mark === 'l' ? `<span class="m3-padlock">${LOCK_ICON}</span>` : ''}</span>`;
+    }).join('')}</div></div>`;
+  }
+
+  const rulesButton = '<button class="m3-rules-button m3-help-trigger" id="m3-rules-open" type="button" aria-label="Nápověda ke Kostičkám" aria-haspopup="dialog">?</button>';
+  let rulesDialog: HTMLDialogElement | undefined;
+  function bindRules(): void {
+    const trigger = container.querySelector<HTMLButtonElement>('#m3-rules-open');
+    trigger?.addEventListener('click', () => {
+      if (rulesDialog) return;
+      const dialog = document.createElement('dialog');
+      rulesDialog = dialog;
+      dialog.className = 'm3-rules';
+      dialog.setAttribute('aria-labelledby', 'm3-rules-title');
+      dialog.innerHTML = `
+        <header><h4 id="m3-rules-title">Jak hrát Kostičky</h4><span>Hra pozastavena</span></header>
+        <div class="m3-rules-content" tabindex="0" role="region" aria-label="Pravidla a obrázky">
+        <div class="m3-rules-examples">
+          <div class="m3-rules-example">
+            ${rulesTiles('rir')}
+            <p><strong>Spoj tři stejné.</strong> Led praskne, když kámen spáruješ podle barvy.</p>
+          </div>
+          <div class="m3-rules-example">
+            ${rulesTiles('rlr')}
+            <p><strong>Zámek drží kámen na místě.</strong> Přisuň k němu stejnou barvu nebo ho zasáhni nástrojem.</p>
+          </div>
+        </div>
+        <p>Prohoď sousední kameny a spoj nejméně tři stejné v řadě nebo čtyři do čtverce. Počítadla u desky ukazují, co zbývá sesbírat.</p>
+        ${crateTarget || orbTarget || carpetTarget ? '<h5>Další cíle na desce</h5>' : ''}
+        <dl>
+          ${crateTarget > 0 ? `<div><dt>${artImage('chest', 'm3-piece')} Bedna</dt><dd>Rozbij ji nástrojem nebo shodou hned vedle ní. Číslo ukazuje počet zbývajících zásahů.</dd></div>` : ''}
+          ${orbTarget > 0 ? `<div><dt>${stoneGlyph('orb')} Koule</dt><dd>Uvolní se shodou stejné barvy hned vedle ní.</dd></div>` : ''}
+          ${carpetTarget > 0 ? '<div><dt><span class="m3-legend-mark green">◆</span> Zeleň</dt><dd>Shoda na zeleném poli rozšíří zeleň na ostatní pole téže shody.</dd></div>' : ''}
+        </dl>
+        <h5>Nástroje podél desky</h5>
+        <div class="m3-rules-examples">${(Object.keys(toolLabels) as Array<keyof typeof toolLabels>).map(tool =>
+          `<div class="m3-rules-example">
+            ${rulesTiles({ hammer: 'rbrb*brbr', row: 'rbr***rbr', col: 'r*rb*br*r', shuffle: 'brrbrbrrb' }[tool], toolIcon(tool))}
+            <p><strong>${toolLabels[tool]}.</strong> ${TOOL_DETAILS[tool]}</p>
+          </div>`
+        ).join('')}</div>
+        <p>Nejdřív vyber nástroj a potom cíl na desce. Na dotykové obrazovce první klepnutí ukáže zásah, druhé ho potvrdí. Míchání se provede hned.</p>
+        <h5>Pomocníci na kamenech</h5>
+        <p>Vznikají při větších shodách. Malý kámen v rohu ukazuje jejich barvu. Pomocníka spustíš druhým výběrem téhož pole nebo prohozením dvou pomocníků. Při obyčejné shodě se počítá jako barevný kámen.</p>
+        <dl>${(Object.keys(helpers) as Array<Exclude<SpecialKind, 'none'>>).map(kind =>
+          `<div><dt>${stoneGlyph(kind)} ${helpers[kind][0]}</dt><dd>${helpers[kind][1]}</dd></div>`
+        ).join('')}</dl>
+        </div>
+        <form method="dialog"><button class="m3-rules-resume" autofocus>Zpět ke hře</button></form>
+      `;
+      container.append(dialog);
+      const animations = container.querySelector('.m3-modal')?.getAnimations({ subtree: true })
+        .filter(animation => animation.playState === 'running') ?? [];
+      for (const animation of animations) {
+        const time = animation.currentTime;
+        animation.pause();
+        if (time !== null) animation.currentTime = time;
+      }
+      activePause?.suspend();
+      if (hintTimer !== null) {
+        window.clearTimeout(hintTimer);
+        hintTimer = null;
+      }
+      dialog.addEventListener('close', () => {
+        dialog.remove();
+        rulesDialog = undefined;
+        if (disposed) return;
+        for (const animation of animations) animation.play();
+        activePause?.resume();
+        if (!hintKeys.size) resetHintTimer();
+        trigger.focus({ preventScroll: true });
+      }, { once: true });
+      dialog.showModal();
+    });
+  }
+
+  let activePause: { suspend: () => void; resume: () => void; finish: () => void } | undefined;
+  const pause = (ms: number) => new Promise<void>(resolve => {
+    let remaining = ms;
+    let started: number;
+    let timer: number;
+    const finish = () => {
+      window.clearTimeout(timer);
+      activePause = undefined;
+      resolve();
+    };
+    const resume = () => {
+      started = performance.now();
+      timer = window.setTimeout(finish, remaining);
+    };
+    activePause = {
+      finish,
+      resume,
+      suspend: () => {
+        window.clearTimeout(timer);
+        remaining = Math.max(0, remaining - (performance.now() - started));
+      },
+    };
+    resume();
+  });
+  let disposed = false;
+  let refillSeed = 1711;
+  let keyboardCell: { r: number; c: number } | null = null;
   let currentLevel = opts.level;
   let SIZE = currentLevel <= 1 ? 7 : 8;
   let numColors = currentLevel <= 3 ? 4 : 5;
-  const maxMoves = Math.max(18, 26 - Math.floor(currentLevel / 3));
+  const maxMoves = expedition ? 12 : Math.max(18, 26 - Math.floor(currentLevel / 3));
   let goalTypeA = currentLevel % numColors;
   let goalTypeB = (currentLevel + 2) % numColors;
-  const goalNeedA = 12 + opts.level * 4;
-  const goalNeedB = 10 + opts.level * 3;
+  const goalNeedA = expedition ? 4 : 12 + opts.level * 4;
+  const goalNeedB = expedition ? 3 : 10 + opts.level * 3;
   const crateTarget = opts.level >= 2 ? Math.min(8, 2 + opts.level) : 0;
 
   let phase: 'launch' | 'playing' | 'won' | 'lost' = 'launch';
@@ -138,11 +292,15 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   let busy = false;
   let dragStart: { r: number; c: number; x: number; y: number; pointerId: number; cellSize: number } | null = null;
 
-  let activeTool: ActiveTool = null;
+  let activeTool: TargetTool | null = null;
+  let touchTarget: BoardPosition | null = null;
+  let toolImpact: (BoardPosition & { tool: TargetTool }) | null = null;
+  let shuffling = false;
   let boosters = { hammer: 2, row: 1, col: 1, shuffle: 1 };
 
-  let clearingKeys = new Set<string>();
-  let dropKeys = new Set<string>();
+  let clearHits = new Map<string, number>();
+  let destroying = false;
+  const dropRows = new Map<string, number>();
   let spawnKeys = new Set<string>();
   let hintKeys = new Set<string>();
   let hintTimer: number | null = null;
@@ -150,7 +308,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   let infoBanner = '';
   let infoTimer: number | null = null;
   let vfxHtml = '';
-  let boardShake = false;
 
   const grid: (Cell | null)[][] = [];
   let carpetGrid: boolean[][] = [];
@@ -173,6 +330,10 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   }
 
   function randomTile(): Cell {
+    if (expedition) {
+      refillSeed = (refillSeed * 16807) % 2147483647;
+      return { kind: refillSeed % numColors, special: 'none' };
+    }
     return { kind: Math.floor(Math.random() * numColors), special: 'none' };
   }
 
@@ -185,10 +346,10 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
   }
 
   function initBoard(boostersToPlace: StartBooster[] = [rollRandomFreeBooster()]): void {
-    SIZE = currentLevel <= 1 ? 7 : 8;
+    SIZE = expedition ? 6 : currentLevel <= 1 ? 7 : 8;
     numColors = currentLevel <= 3 ? 4 : 5;
-    goalTypeA = currentLevel % numColors;
-    goalTypeB = (currentLevel + 2) % numColors;
+    goalTypeA = expedition ? 0 : currentLevel % numColors;
+    goalTypeB = expedition ? 1 : (currentLevel + 2) % numColors;
     movesLeft = maxMoves;
     movesUsed = 0;
     collectedA = 0;
@@ -203,6 +364,9 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     selected = null;
     busy = false;
     activeTool = null;
+    touchTarget = null;
+    toolImpact = null;
+    shuffling = false;
     boosters = { hammer: 2, row: 1, col: 1, shuffle: 1 };
 
     grid.length = 0;
@@ -210,6 +374,25 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     for (let r = 0; r < SIZE; r++) {
       grid.push(Array.from({ length: SIZE }, () => null));
       carpetGrid.push(Array.from({ length: SIZE }, () => false));
+    }
+
+    if (expedition) {
+      refillSeed = 1711;
+      orbTarget = 1;
+      const stoneBoard = [
+        [2, 1, 2, 3, 0, 1],
+        [0, 0, 2, 0, 2, 3],
+        [0, 1, 0, 3, 0, 1],
+        [2, 3, 0, 1, 2, 3],
+        [1, 3, 1, -3, 0, 1],
+        [2, 1, 0, 1, 2, 3],
+      ];
+      for (const [r, row] of stoneBoard.entries()) {
+        grid[r] = row.map((kind) => kind === -3
+          ? { kind, special: 'none', orbColor: 1 }
+          : { kind, special: 'none' });
+      }
+      return;
     }
 
     for (let r = 0; r < SIZE; r++) {
@@ -266,7 +449,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     iceTarget = 0;
     if (currentLevel >= 3) {
       const wantIce = Math.min(6, 2 + currentLevel);
-      const iceLayers = currentLevel >= 6 ? 2 : 1;
       let g = 0;
       while (iceTarget < wantIce && g < 120) {
         g++;
@@ -274,7 +456,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         const cc = Math.floor(Math.random() * SIZE);
         const cur = grid[rr][cc];
         if (cur && !cur.blocked && cur.kind >= 0 && !cur.ice) {
-          cur.ice = iceLayers;
+          cur.ice = 1;
           iceTarget++;
         }
       }
@@ -355,14 +537,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     });
     const freePick = boostersToPlace[0];
     if (freePick) {
-      const label =
-        freePick === 'helicopter'
-          ? '🚁 Dron'
-          : freePick === 'rocket_h'
-          ? '🚀 Raketa'
-          : freePick === 'bomb'
-          ? '🧨 Dynamit'
-          : '🪩 Discokoule';
+      const label = helpers[freePick][0];
       showInfoBanner(`🎲 Náhodný startovní bonus: ${label}!`);
     }
     ensurePlayableBoard(false);
@@ -373,8 +548,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     const checkPair = (r1: number, c1: number, r2: number, c2: number): void => {
       const a = grid[r1]?.[c1];
       const b = grid[r2]?.[c2];
-      if (!a || !b || a.blocked || b.blocked || a.kind < 0 || b.kind < 0 || a.chained || b.chained) return;
-      if (a.special !== 'none' || b.special !== 'none') {
+      if (!isMovable(a) || !isMovable(b)) return;
+      if (a.special !== 'none' && b.special !== 'none') {
         valid.push({ r1, c1, r2, c2 });
         return;
       }
@@ -670,7 +845,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     return { cells: matched, specials };
   }
 
-  function clearCell(r: number, c: number, extraClears: Set<string>): void {
+  function clearCell(r: number, c: number): void {
     const cell = grid[r]?.[c];
     if (!cell || cell.blocked) return;
     if (cell.kind === -1) {
@@ -689,106 +864,66 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       return;
     }
 
-    if (cell.chained) {
-      cell.chained = false;
-      chainsBroken++;
-    }
-    if (cell.ice && cell.ice > 0) {
-      cell.ice -= 1;
-      if (cell.ice === 0) iceBroken++;
-      if (cell.special === 'none') return;
-    }
+    if (cell.chained) chainsBroken++;
+    if (cell.ice) iceBroken++;
     if (cell.kind === goalTypeA) collectedA++;
     if (cell.kind === goalTypeB) collectedB++;
-
-    if (cell.special === 'rocket_h') {
-      for (let i = 0; i < SIZE; i++) extraClears.add(`${r},${i}`);
-    } else if (cell.special === 'rocket_v') {
-      for (let i = 0; i < SIZE; i++) extraClears.add(`${i},${c}`);
-    } else if (cell.special === 'bomb') {
-      for (let dr = -2; dr <= 2; dr++) {
-        for (let dc = -2; dc <= 2; dc++) {
-          const rr = r + dr;
-          const cc = c + dc;
-          if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE) extraClears.add(`${rr},${cc}`);
-        }
-      }
-    } else if (cell.special === 'helicopter') {
-      const localExcl = new Set<string>([`${r},${c}`, ...extraClears]);
-      for (const [nr, nc] of [
-        [r - 1, c],
-        [r + 1, c],
-        [r, c - 1],
-        [r, c + 1],
-      ]) {
-        if (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && !grid[nr]?.[nc]?.blocked) {
-          const nk = `${nr},${nc}`;
-          extraClears.add(nk);
-          localExcl.add(nk);
-        }
-      }
-      for (const t of pickDroneTargets(1, localExcl)) {
-        extraClears.add(`${t.r},${t.c}`);
-      }
-    } else if (cell.special === 'rainbow') {
-      const topColors = new Set(getMostFrequentColors(opts.streak >= 2 ? 2 : 1));
-      for (let rr = 0; rr < SIZE; rr++) {
-        for (let cc = 0; cc < SIZE; cc++) {
-          const ck = grid[rr][cc]?.kind;
-          if (ck !== undefined && ck >= 0 && topColors.has(ck)) extraClears.add(`${rr},${cc}`);
-        }
-      }
-    }
     grid[r][c] = null;
   }
 
   function applyGravity(): void {
-    dropKeys.clear();
+    dropRows.clear();
     for (let c = 0; c < SIZE; c++) {
-      const activeRows: number[] = [];
-      const surviving: Cell[] = [];
-      for (let r = 0; r < SIZE; r++) {
-        const cur = grid[r][c];
+      let destination = SIZE - 1;
+      for (let r = SIZE - 1; r >= -1; r--) {
+        const cur = grid[r]?.[c];
         if (cur?.blocked) continue;
-        activeRows.push(r);
-        if (cur) surviving.push(cur);
-      }
-      const missing = activeRows.length - surviving.length;
-      const newTiles = Array.from({ length: missing }, () => randomTile());
-      const combined = [...newTiles, ...surviving];
-      for (let idx = 0; idx < activeRows.length; idx++) {
-        const rr = activeRows[idx];
-        grid[rr][c] = combined[idx];
-        if (idx < missing) {
-          dropKeys.add(`${rr},${c}`);
+        if (r < 0 || cur?.chained) {
+          while (destination > r) {
+            if (!grid[destination][c]?.blocked) {
+              grid[destination][c] = randomTile();
+              dropRows.set(`${destination},${c}`, destination - r);
+            }
+            destination--;
+          }
+          destination = r - 1;
+        } else if (cur) {
+          while (grid[destination][c]?.blocked) destination--;
+          grid[destination][c] = cur;
+          if (destination > r) dropRows.set(`${destination},${c}`, destination - r);
+          destination--;
         }
       }
     }
   }
 
-  function checkEndState(): void {
-    if (phase !== 'playing') return;
-    const wonGoals =
-      collectedA >= goalNeedA &&
+  function goalsMet(): boolean {
+    return collectedA >= goalNeedA &&
       collectedB >= goalNeedB &&
       cratesBroken >= crateTarget &&
       orbsCollected >= orbTarget &&
       iceBroken >= iceTarget &&
       chainsBroken >= chainTarget &&
       carpetCovered >= carpetTarget;
-    if (wonGoals) {
+  }
+
+  function checkEndState(): void {
+    if (disposed || phase !== 'playing') return;
+    if (goalsMet()) {
       phase = 'won';
       lastEarnedPoints = computeEfficiencyPoints(movesUsed, maxMoves);
       audio.playLevelUp();
       opts.onWin(lastEarnedPoints);
       return;
     }
+    if (expedition && movesLeft <= 0) phase = 'lost';
   }
 
   function collectClearsAndBuildVfx(
     initialSet: Set<string>,
-    rainbowOrigin?: { r: number; c: number }
-  ): { clearedSet: Set<string>; html: string; hasRainbow: boolean; hasSpecial: boolean; shake: boolean } {
+    rainbowOrigin?: { r: number; c: number },
+    activation = new Set<string>()
+  ): { clearedSet: Set<string>; html: string; hasRainbow: boolean; hasSpecial: boolean } {
     const clearedSet = new Set<string>();
     const queue = Array.from(initialSet);
     const rocketsH: number[] = [];
@@ -805,7 +940,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       if (!cell || cell.blocked) continue;
       clearedSet.add(key);
 
-      if (cell.kind < 0) continue;
+      if (cell.kind < 0 || !activation.has(key)) continue;
       if (cell.special === 'rocket_h') {
         rocketsH.push(r);
         for (let i = 0; i < SIZE; i++) queue.push(`${r},${i}`);
@@ -850,8 +985,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     }
 
     const parts: string[] = [];
-    let hasRainbow = rainbows.length > 0;
-    let shake = bombs.length > 0 || hasRainbow || drones.length > 0;
+    const hasRainbow = rainbows.length > 0;
 
     if (hasRainbow || drones.length > 0) {
       const svgLines: string[] = [];
@@ -890,8 +1024,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     for (const drn of drones) {
       const txPct = drn.to.c * cellPct + cellPct / 2;
       const tyPct = drn.to.r * cellPct + cellPct / 2;
-      parts.push(`<div class="m3-drone-target" style="left:${txPct}%;top:${tyPct}%">🎯</div>`);
-      parts.push(`<div class="m3-drone-fly" style="left:${txPct}%;top:${tyPct}%">🚁</div>`);
+      parts.push(`<div class="m3-drone-target" style="left:${txPct}%;top:${tyPct}%" aria-hidden="true"></div>`);
+      parts.push(`<div class="m3-drone-fly" style="left:${txPct}%;top:${tyPct}%" aria-hidden="true">${stoneGlyph('helicopter')}</div>`);
     }
 
     // Center floating label
@@ -920,13 +1054,14 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     }
 
     const hasSpecial = hasRainbow || drones.length > 0 || bombs.length > 0 || rocketsH.length > 0 || rocketsV.length > 0;
-    return { clearedSet, html: parts.join(''), hasRainbow, hasSpecial, shake };
+    return { clearedSet, html: parts.join(''), hasRainbow, hasSpecial };
   }
 
   async function resolveAllClears(
     initialSet: Set<string>,
     createdSpecials: { r: number; c: number; kind: number; special: SpecialKind }[] = [],
-    rainbowOrigin?: { r: number; c: number }
+    rainbowOrigin?: { r: number; c: number },
+    activationKeys?: Set<string>
   ): Promise<void> {
     busy = true;
     let toClear = new Set(initialSet);
@@ -936,49 +1071,58 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       comboCount++;
       audio.playPop();
 
-      // Phase A: Highlight matched tiles + show Rainbow beams / Rocket lasers / Bomb shockwaves
-      const preview = collectClearsAndBuildVfx(toClear, firstPass ? rainbowOrigin : undefined);
-      clearingKeys = preview.clearedSet;
-      vfxHtml = preview.html;
-      boardShake = preview.shake;
-      render();
-      await new Promise((r) => setTimeout(r, preview.hasRainbow ? 620 : preview.hasSpecial ? 540 : 320));
+      const activation = firstPass ? activationKeys : undefined;
+      const preview = collectClearsAndBuildVfx(toClear, firstPass ? rainbowOrigin : undefined, activation);
+      const clearedSet = preview.clearedSet;
+      const collateral = new Map<string, number>();
 
-      // Phase B: Actually clear tiles, break adjacent crates, spawn specials & apply gravity
-      clearingKeys = new Set();
-      vfxHtml = '';
-      boardShake = false;
-
-      const extra = new Set<string>();
-      const clearedSet = new Set<string>();
-      const clearedColors = new Map<string, number>();
-      const spreadCarpet =
-        carpetTarget > 0 &&
-        Array.from(toClear).some((k) => {
-          const [rr, cc] = k.split(',').map(Number);
-          return carpetGrid[rr]?.[cc] === true;
-        });
-
-      for (const key of toClear) {
+      for (const key of clearedSet) {
         const [r, c] = key.split(',').map(Number);
-        if (clearedSet.has(key)) continue;
-        clearedSet.add(key);
-        const cellKind = grid[r]?.[c]?.kind ?? -1;
-        if (cellKind >= 0) clearedColors.set(key, cellKind);
-        clearCell(r, c, extra);
+        const kind = grid[r][c]!.kind;
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nr = r + dr;
+          const nc = c + dc;
+          const adj = grid[nr]?.[nc];
+          const adjacentKey = `${nr},${nc}`;
+          if (clearedSet.has(adjacentKey)) continue;
+          if (adj?.kind === -1 || (adj?.kind === -3 && kind === adj.orbColor)) {
+            collateral.set(adjacentKey, (collateral.get(adjacentKey) ?? 0) + 1);
+          }
+        }
       }
 
-      while (extra.size > 0) {
-        const batch = Array.from(extra);
-        extra.clear();
-        for (const key of batch) {
-          if (clearedSet.has(key)) continue;
-          clearedSet.add(key);
-          const [r, c] = key.split(',').map(Number);
-          const cellKind = grid[r]?.[c]?.kind ?? -1;
-          if (cellKind >= 0) clearedColors.set(key, cellKind);
-          clearCell(r, c, extra);
-        }
+      clearHits = new Map(collateral);
+      for (const key of clearedSet) clearHits.set(key, 1);
+      dropRows.clear();
+      spawnKeys.clear();
+      vfxHtml = reducedMotion ? '' : toolImpact ? renderToolImpact(toolImpact) : expedition ? '' : preview.html;
+      render();
+      await pause(reducedMotion ? 180 : toolImpact || preview.hasSpecial || preview.hasRainbow ? MOTION.power : MOTION.match);
+      if (disposed) return;
+
+      if (!reducedMotion) {
+        destroying = true;
+        vfxHtml = '';
+        render();
+        await pause(MOTION.break);
+        if (disposed) return;
+      }
+
+      clearHits.clear();
+      destroying = false;
+      toolImpact = null;
+      const spreadCarpet = carpetTarget > 0 && [...toClear].some(key => {
+        const [r, c] = key.split(',').map(Number);
+        return carpetGrid[r]?.[c] === true;
+      });
+
+      for (const key of clearedSet) {
+        const [r, c] = key.split(',').map(Number);
+        clearCell(r, c);
+      }
+      for (const [key, hits] of collateral) {
+        const [r, c] = key.split(',').map(Number);
+        for (let hit = 0; hit < hits && grid[r][c]; hit++) clearCell(r, c);
       }
 
       if (spreadCarpet) {
@@ -992,60 +1136,38 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         }
       }
 
-      for (const key of clearedSet) {
-        const [r, c] = key.split(',').map(Number);
-        const matchColor = clearedColors.get(key);
-        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const nr = r + dr;
-          const nc = c + dc;
-          const adj = grid[nr]?.[nc];
-          if (adj?.kind === -1) {
-            const hp = (adj.crateHp ?? 1) - 1;
-            if (hp > 0) {
-              adj.crateHp = hp;
-            } else {
-              cratesBroken++;
-              grid[nr][nc] = null;
-            }
-          } else if (adj?.kind === -3 && matchColor !== undefined && adj.orbColor === matchColor) {
-            orbsCollected++;
-            grid[nr][nc] = null;
-          }
-        }
+      for (const sp of firstPass ? createdSpecials : []) {
+        grid[sp.r][sp.c] = { kind: sp.kind, special: sp.special };
+        spawnKeys.add(`${sp.r},${sp.c}`);
       }
+      const newHelper = firstPass ? createdSpecials[0]?.special : undefined;
+      if (newHelper && newHelper !== 'none') {
+        showInfoBanner(`Vznikl pomocník: ${helpers[newHelper][0]}. Použij ho dvojím výběrem.`);
+      }
+      firstPass = false;
 
-      spawnKeys.clear();
-      if (firstPass) {
-        for (const sp of createdSpecials) {
-          if (!grid[sp.r][sp.c]?.blocked) {
-            grid[sp.r][sp.c] = { kind: sp.kind, special: sp.special };
-            spawnKeys.add(`${sp.r},${sp.c}`);
-          }
-        }
-        if (createdSpecials.length > 0) {
-          const spType = createdSpecials[0].special;
-          if (spType === 'helicopter') showInfoBanner('🚁 Vznikl Dron! 2× klikni nebo spoj s pomocníkem');
-          else if (spType === 'bomb') showInfoBanner('🧨 Vznikl Dynamit 5×5! 2× klikni nebo spoj');
-          else if (spType === 'rainbow') showInfoBanner('🪩 Vznikla Discokoule! Prohoď s barvou nebo 2× klikni');
-          else if (spType === 'rocket_h' || spType === 'rocket_v') showInfoBanner('🚀 Vznikla Raketa! 2× klikni nebo spoj');
-        }
-        firstPass = false;
+      if (!reducedMotion) {
+        render();
+        await pause(MOTION.gap);
+        if (disposed) return;
       }
 
       applyGravity();
       render();
-      await new Promise((r) => setTimeout(r, 175));
+      await pause(reducedMotion ? 70 : MOTION.drop);
+      if (disposed) return;
+      if (goalsMet()) break;
 
       const next = findMatches();
       toClear = next.cells;
       createdSpecials = next.specials;
     }
 
-    dropKeys.clear();
+    dropRows.clear();
     spawnKeys.clear();
-    ensurePlayableBoard(true);
     busy = false;
     checkEndState();
+    if (phase === 'playing') ensurePlayableBoard(true);
     render();
   }
 
@@ -1056,14 +1178,42 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
 
     const a = grid[r1][c1];
     const b = grid[r2][c2];
-    if (!a || !b || a.blocked || b.blocked || a.kind < 0 || b.kind < 0 || a.chained || b.chained) return;
+    if (!isMovable(a) || !isMovable(b)) return;
 
     grid[r1][c1] = b;
     grid[r2][c2] = a;
+    const first = findMatches();
+    const valid = first.cells.size > 0 || (a.special !== 'none' && b.special !== 'none');
+    busy = true;
+    container.querySelector('#m3-board')?.setAttribute('aria-busy', 'true');
+    const left = container.querySelector<HTMLElement>(`.m3-cell[data-r="${r1}"][data-c="${c1}"] .m3-piece`);
+    const right = container.querySelector<HTMLElement>(`.m3-cell[data-r="${r2}"][data-c="${c2}"] .m3-piece`);
+    if (!reducedMotion && left && right) {
+      const origin = left.getBoundingClientRect();
+      const destination = right.getBoundingClientRect();
+      const animations = [left, right].map((piece, index) => {
+        const direction = index === 0 ? 1 : -1;
+        const translate = `${(destination.x - origin.x) * direction}px ${(destination.y - origin.y) * direction}px`;
+        const keyframes = [{ translate: 'none' }, { translate }];
+        if (!valid) keyframes.push({ translate: 'none' });
+        return piece.animate(keyframes, { duration: valid ? 350 : 560, easing: 'ease-in-out', fill: 'forwards' });
+      });
+      await Promise.allSettled(animations.map(animation => animation.finished));
+      if (disposed) return;
+    }
+    if (!valid) {
+      grid[r1][c1] = a;
+      grid[r2][c2] = b;
+      busy = false;
+      selected = null;
+      audio.playError();
+      render();
+      return;
+    }
     comboCount = 0;
 
-    // Rainbow / Disco Ball swap (with normal gem or another special)
-    if (a.special === 'rainbow' || b.special === 'rainbow') {
+    // Pairing two helpers is a deliberate activation.
+    if ((a.special === 'rainbow' || b.special === 'rainbow') && a.special !== 'none' && b.special !== 'none') {
       movesLeft--;
       movesUsed++;
       selected = null;
@@ -1075,7 +1225,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
             if (!grid[r][c]?.blocked) clearSet.add(`${r},${c}`);
           }
         }
-      } else if (other.special !== 'none') {
+      } else {
         const topColor = getMostFrequentColors(1)[0];
         const colorCells: Array<{ r: number; c: number }> = [];
         for (let r = 0; r < SIZE; r++) {
@@ -1105,16 +1255,6 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                 if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE) clearSet.add(`${rr},${cc}`);
               }
             }
-          }
-        }
-      } else {
-        const targetKind = other.kind;
-        const extraColors = opts.streak >= 2 ? getMostFrequentColors(1, targetKind) : [];
-        const targetSet = new Set<number>([targetKind, ...extraColors]);
-        for (let r = 0; r < SIZE; r++) {
-          for (let c = 0; c < SIZE; c++) {
-            const ck = grid[r][c]?.kind;
-            if (ck !== undefined && ck >= 0 && targetSet.has(ck)) clearSet.add(`${r},${c}`);
           }
         }
       }
@@ -1184,29 +1324,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
           clearSet.add(`${i},${c2}`);
         }
       }
-      await resolveAllClears(clearSet);
-      return;
-    }
-
-    // Single special swapped 1 tile onto any adjacent normal gem -> move & fire from new position!
-    if (a.special !== 'none' || b.special !== 'none') {
-      movesLeft--;
-      movesUsed++;
-      selected = null;
-      const spR = a.special !== 'none' ? r2 : r1;
-      const spC = a.special !== 'none' ? c2 : c1;
-      const m = findMatches();
-      const clearSet = new Set<string>([`${spR},${spC}`, ...m.cells]);
-      await resolveAllClears(clearSet, m.specials);
-      return;
-    }
-
-    const first = findMatches();
-    if (first.cells.size === 0) {
-      grid[r1][c1] = a;
-      grid[r2][c2] = b;
-      audio.playError();
-      render();
+      await resolveAllClears(clearSet, [], undefined, new Set([`${r1},${c1}`, `${r2},${c2}`]));
       return;
     }
 
@@ -1216,37 +1334,62 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     await resolveAllClears(first.cells, first.specials);
   }
 
+  function renderToolImpact({ tool, r, c }: BoardPosition & { tool: TargetTool }): string {
+    const position = (index: number) => (index + 0.5) * 100 / SIZE;
+    const x = position(c);
+    const y = position(r);
+    if (tool === 'hammer') {
+      return `<div class="m3-strike" style="--hit-x:${x}%;--hit-y:${y}%">${toolIcon(tool)}</div>`;
+    }
+    return `<div class="m3-throw m3-throw-${tool}" style="--hit-x:${x}%;--hit-y:${y}%">
+      ${era === 'modern' ? '' : artImage('hunter', 'm3-throw-hunter')}
+      ${toolIcon(tool)}
+    </div>`;
+  }
+
   async function applyActiveTool(r: number, c: number): Promise<void> {
     const cell = grid[r]?.[c];
     if (!cell || cell.blocked || !activeTool || busy || phase !== 'playing') return;
 
+    const tool = activeTool;
+    if (boosters[tool] <= 0) return;
     const clearSet = new Set<string>();
-    if (activeTool === 'hammer' && boosters.hammer > 0) {
-      boosters.hammer--;
-      clearSet.add(`${r},${c}`);
-    } else if (activeTool === 'row' && boosters.row > 0) {
-      boosters.row--;
-      for (let cc = 0; cc < SIZE; cc++) clearSet.add(`${r},${cc}`);
-    } else if (activeTool === 'col' && boosters.col > 0) {
-      boosters.col--;
-      for (let rr = 0; rr < SIZE; rr++) clearSet.add(`${rr},${c}`);
-    }
+    grid.forEach((row, rr) => row.forEach((target, cc) => {
+      if (target && !target.blocked && inToolTarget(tool, { r, c }, { r: rr, c: cc })) {
+        clearSet.add(`${rr},${cc}`);
+      }
+    }));
+    boosters[tool]--;
     activeTool = null;
-    if (clearSet.size > 0) {
-      comboCount = 0;
-      await resolveAllClears(clearSet);
-    }
+    touchTarget = null;
+    toolImpact = { tool, r, c };
+    comboCount = 0;
+    await resolveAllClears(clearSet);
   }
 
-  function shuffleBoard(): void {
+  async function shuffleBoard(): Promise<void> {
     if (busy || phase !== 'playing' || boosters.shuffle <= 0) return;
+    activeTool = null;
+    touchTarget = null;
+    selected = null;
+    busy = true;
+    shuffling = true;
     boosters.shuffle--;
-    autoReshuffleBoard(false);
     audio.playChime();
+    if (!reducedMotion) {
+      render();
+      await pause(MOTION.mix);
+      if (disposed) return;
+    }
+    autoReshuffleBoard(false);
+    shuffling = false;
+    busy = false;
+    showInfoBanner('Kameny jsou zamíchané.', 1600);
     render();
   }
 
   function render(): void {
+    if (disposed) return;
     const visA = TILE_VISUALS[goalTypeA];
     const visB = TILE_VISUALS[goalTypeB];
     const remA = Math.max(0, goalNeedA - collectedA);
@@ -1261,19 +1404,23 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     if (phase === 'launch') {
       container.classList.remove('hidden');
       container.innerHTML = `
-        <div class="ts-modal m3-modal ts-modal-fullscreen">
+        <div class="ts-modal m3-modal minigame-modal ts-modal-fullscreen">
           <div class="modal-head">
-            <h3>🧩 Kostičky — Level ${currentLevel}</h3>
-            <button class="modal-close" id="m3-close">✕</button>
+            <h3>Kostičky <small>Úroveň ${currentLevel}</small></h3>
+            <div class="m3-head-actions">${rulesButton}<button class="modal-close" id="m3-close" aria-label="Zavřít Kostičky">×</button></div>
           </div>
           <div class="m3-launch-card">
-            <div class="m3-launch-sub">Série výher: 🔥 ${opts.streak} • Tahy: ${maxMoves} • 🪙 ${playerCoins}</div>
-            <div class="m3-launch-goals">
-              <div class="m3-goal-chip">${visA.svg} <span>${goalNeedA}×</span></div>
-              <div class="m3-goal-chip">${visB.svg} <span>${goalNeedB}×</span></div>
-              ${crateTarget > 0 ? `<div class="m3-goal-chip"><img src="./sprites/m3_crate.png" class="m3-crate-mini" alt="Bedna"/> <span>${crateTarget}×</span></div>` : ''}
+            <div class="m3-launch-sub">
+              <span>Série výher <strong>${opts.streak}</strong></span>
+              <span>Tahy <strong>${maxMoves}</strong></span>
+              <span>Pokladnice <strong>${playerCoins} ${coinIcon}</strong></span>
             </div>
-            <div class="m3-launch-label">🎁 Zdarma na start: <strong>🎲 Náhodný bonus</strong></div>
+            <div class="m3-launch-goals">
+              <div class="m3-goal-chip">${visA.icon} <span>${goalNeedA}×</span></div>
+              <div class="m3-goal-chip">${visB.icon} <span>${goalNeedB}×</span></div>
+              ${crateTarget > 0 ? `<div class="m3-goal-chip"><img src="./minigames/chest.webp" class="m3-crate-mini" alt="Bedna"/> <span>${crateTarget}×</span></div>` : ''}
+            </div>
+            <div class="m3-launch-label"><strong>Náhodný pomocník zdarma</strong></div>
             <div class="m3-launch-label">Dokup si další pomocníky na start (volitelné):</div>
             <div class="m3-launch-boosters">
               ${(['helicopter', 'rocket_h', 'bomb', 'rainbow'] as StartBooster[])
@@ -1282,17 +1429,18 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                   const price = BOOSTER_PRICES[sb];
                   const curSpent = Array.from(selectedPaidBoosters).reduce((s, k) => s + BOOSTER_PRICES[k], 0);
                   const canAfford = active || playerCoins - curSpent >= price;
-                  const icon = sb === 'helicopter' ? '🚁' : sb === 'rocket_h' ? '🚀' : sb === 'bomb' ? '🧨' : '🪩';
-                  const name = sb === 'helicopter' ? 'Dron' : sb === 'rocket_h' ? 'Raketa' : sb === 'bomb' ? 'Dynamit' : 'Discokoule';
-                  return `<button class="m3-booster-btn ${active ? 'active' : ''}" data-sb="${sb}" ${!canAfford ? 'disabled' : ''}>${icon}<span>${name}</span><em>${price}🪙</em></button>`;
+                  const icon = stoneGlyph(sb);
+                  const name = helpers[sb][0];
+                  return `<button class="m3-booster-btn ${active ? 'active' : ''}" data-sb="${sb}" aria-pressed="${active}" ${!canAfford ? 'disabled' : ''}>${icon}<span>${name}</span><em>${price} ${coinIcon}</em></button>`;
                 })
                 .join('')}
             </div>
-            <div class="m3-powerup-legend">Posuň pomocníka o 1 pole pro odpal • spoj 2 = Mega kombo</div>
-            <button class="btn-primary m3-play-big" id="m3-start-btn">HRÁT LEVEL ${currentLevel}</button>
+            <div class="m3-powerup-legend">Vyber pomocníka dvakrát, nebo prohoď dva pomocníky vedle sebe.</div>
+            <button class="btn-primary m3-play-big" id="m3-start-btn">Hrát úroveň ${currentLevel}</button>
           </div>
         </div>
       `;
+      bindRules();
       container.querySelector('#m3-close')?.addEventListener('click', opts.onClose);
       container.querySelectorAll<HTMLButtonElement>('[data-sb]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1331,43 +1479,48 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       return;
     }
 
+    const toolPrompt = activeTool ? TOOL_PROMPTS[activeTool] : shuffling ? 'Míchám kameny…' : '';
     const selectedCell = selected ? grid[selected.r]?.[selected.c] : null;
     const activeSpecialTip =
-      selectedCell && selectedCell.special !== 'none' ? SPECIAL_TIPS[selectedCell.special] : '';
+      selectedCell && selectedCell.special !== 'none'
+        ? `${helpers[selectedCell.special][0]} · ${helpers[selectedCell.special][1]} Vyber ho znovu.`
+        : '';
 
     container.classList.remove('hidden');
     container.innerHTML = `
-      <div class="ts-modal m3-modal ts-modal-fullscreen">
+      <div class="ts-modal m3-modal minigame-modal ts-modal-fullscreen ${expedition ? 'expedition-match' : ''}">
         <div class="modal-head">
-          <h3>🧩 Kostičky — Level ${currentLevel}</h3>
-          <button class="modal-close" id="m3-close">✕</button>
+          <h3>Kostičky <small>${expedition ? 'Zásoby pro lovce' : `Úroveň ${currentLevel}`}</small></h3>
+          <div class="m3-head-actions">${rulesButton}<button class="modal-close" id="m3-close" aria-label="Zavřít Kostičky">×</button></div>
         </div>
         <div class="m3-arena">
           <div class="m3-side-left">
             <div class="m3-moves-box ${movesLeft <= 0 ? 'overtime' : movesLeft <= 5 ? 'low' : ''}">
-              <span class="m3-moves-lbl">${movesLeft > 0 ? 'TAHY' : 'PŘESČAS'}</span>
+              <span class="m3-moves-lbl">${movesLeft > 0 ? 'Tahy' : 'Přesčas'}</span>
               <strong>${movesLeft > 0 ? movesLeft : `+${Math.abs(movesLeft)}`}</strong>
-              <span class="m3-pts-pill">🏅 +${livePts} b</span>
+              ${expedition ? '' : `<span class="m3-pts-pill">+${livePts} bodů</span>`}
             </div>
             <div class="m3-goals-col">
-              <div class="m3-goal-row">${visA.svg} <strong>${remA === 0 ? '✅' : remA}</strong></div>
-              <div class="m3-goal-row">${visB.svg} <strong>${remB === 0 ? '✅' : remB}</strong></div>
-              ${orbTarget > 0 ? `<div class="m3-goal-row"><span>🔮</span> <strong>${remOrbs === 0 ? '✅' : remOrbs}</strong></div>` : ''}
-              ${crateTarget > 0 ? `<div class="m3-goal-row"><img src="./sprites/m3_crate.png" class="m3-crate-mini" alt="Bedna"/> <strong>${remCrates === 0 ? '✅' : remCrates}</strong></div>` : ''}
-              ${iceTarget > 0 ? `<div class="m3-goal-row"><span>🧊</span> <strong>${remIce === 0 ? '✅' : remIce}</strong></div>` : ''}
-              ${chainTarget > 0 ? `<div class="m3-goal-row"><span>⛓️</span> <strong>${remChains === 0 ? '✅' : remChains}</strong></div>` : ''}
-              ${carpetTarget > 0 ? `<div class="m3-goal-row"><span>🌿</span> <strong>${remCarpet === 0 ? '✅' : remCarpet}</strong></div>` : ''}
+              ${goalCounter(visA.icon, visA.name, remA)}
+              ${goalCounter(visB.icon, visB.name, remB)}
+              ${orbTarget > 0 ? goalCounter(stoneGlyph('orb'), expedition ? 'Rubínová koule' : 'Koule', remOrbs) : ''}
+              ${crateTarget > 0 ? goalCounter(`<img src="${ART}chest.webp" class="m3-crate-mini" alt="">`, 'Bedna', remCrates) : ''}
+              ${iceTarget > 0 ? goalCounter('<span class="m3-legend-mark ice" aria-hidden="true">❄</span>', 'Led', remIce) : ''}
+              ${chainTarget > 0 ? goalCounter(`<span class="m3-lock-goal">${LOCK_ICON}</span>`, 'Zámek', remChains) : ''}
+              ${carpetTarget > 0 ? goalCounter('<span aria-hidden="true">◆</span>', 'Zeleň', remCarpet) : ''}
             </div>
           </div>
 
+          ${expedition ? `<p class="expedition-match-note" role="status">${toolPrompt || 'Spoj tři kameny. Rubínovou kouli uvolní shoda rubínů vedle ní.'}<span class="expedition-key-hint"> <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> pohyb · <kbd>Enter</kbd> výběr</span></p>` : ''}
           <div class="m3-board-wrap">
             ${comboCount > 1 ? `<div class="m3-combo-banner">COMBO ×${comboCount}!</div>` : ''}
             ${reshuffleBanner ? `<div class="m3-reshuffle-banner">${reshuffleBanner}</div>` : ''}
             ${infoBanner ? `<div class="m3-info-banner">${infoBanner}</div>` : ''}
+            ${!expedition && toolPrompt ? `<div class="m3-tip-bar m3-tool-note" role="status">${toolPrompt}</div>` : ''}
             ${activeSpecialTip ? `<div class="m3-tip-bar">${activeSpecialTip}</div>` : ''}
             <div class="m3-wood-frame">
               <div class="m3-vfx-layer">${vfxHtml}</div>
-              <div class="m3-board ${boardShake ? 'm3-shake' : ''}" id="m3-board" style="--m3-cols:${SIZE}">
+              <div class="m3-board ${shuffling ? 'm3-shuffling' : ''}"${activeTool || toolImpact ? ` data-tool="${activeTool ?? toolImpact?.tool}"` : ''} id="m3-board" aria-busy="${busy}" style="--m3-break-ms:${MOTION.break}ms;--m3-drop-ms:${MOTION.drop}ms;--m3-mix-ms:${MOTION.mix}ms;--m3-cols:${SIZE}">
                 ${grid
                   .map((row, r) =>
                     row
@@ -1375,18 +1528,21 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                         if (!cell || cell.blocked) return `<div class="m3-void"></div>`;
                         const key = `${r},${c}`;
                         const isSel = selected && selected.r === r && selected.c === c;
-                        const isClr = clearingKeys.has(key);
-                        const isDrop = dropKeys.has(key);
+                        const hits = clearHits.get(key) ?? 0;
+                        const isClr = hits > 0;
+                        const fall = dropRows.get(key) ?? 0;
                         const isHint = hintKeys.has(key);
                         const slotParity = (r + c) % 2 === 0 ? 'm3-slot-a' : 'm3-slot-b';
                         const hasCarpet = carpetGrid[r]?.[c] ? 'm3-carpet' : '';
                         if (cell.kind === -1) {
-                          const hpClass = (cell.crateHp ?? 1) > 1 ? 'crate-2' : '';
-                          return `<button class="m3-cell ${slotParity} crate ${hpClass} ${hasCarpet} ${isSel ? 'sel' : ''} ${isClr ? 'm3-clearing' : ''}" data-r="${r}" data-c="${c}"><img src="./sprites/m3_crate.png" class="m3-crate-img" alt="Bedna" draggable="false" />${(cell.crateHp ?? 1) > 1 ? '<em class="m3-sp">2</em>' : ''}</button>`;
+                          const hp = cell.crateHp ?? 1;
+                          const hpClass = hp > 1 ? 'crate-2' : '';
+                          const damageClass = destroying ? (hits >= hp ? 'm3-destroying' : 'm3-damaging') : '';
+                          return `<button class="m3-cell ${slotParity} crate ${hpClass} ${hasCarpet} ${isSel ? 'sel' : ''} ${isClr ? 'm3-clearing ' + damageClass : ''} ${fall ? 'm3-drop' : ''}" data-r="${r}" data-c="${c}" aria-label="Bedna · zbývá ${hp === 1 ? '1 zásah' : '2 zásahy'}" ${fall ? `style="--m3-fall:${fall}"` : ''}><img src="./minigames/chest.webp" class="m3-crate-img" alt="" draggable="false" />${hp > 1 ? '<em class="m3-sp">2</em>' : ''}</button>`;
                         }
                         if (cell.kind === -3) {
                           const orbVis = TILE_VISUALS[cell.orbColor ?? 0];
-                          return `<button class="m3-cell ${slotParity} m3-orb ${hasCarpet} ${isClr ? 'm3-clearing' : ''}" style="background:${orbVis.bg}" data-r="${r}" data-c="${c}" title="Spáruj stejnou barvu vedle koule">${orbVis.svg}<span class="m3-orb-ring"></span></button>`;
+                          return `<button class="m3-cell ${slotParity} m3-orb ${hasCarpet} ${isClr ? (destroying ? 'm3-clearing m3-destroying' : 'm3-clearing') : ''} ${fall ? 'm3-drop' : ''}" data-r="${r}" data-c="${c}" ${fall ? `style="--m3-fall:${fall}"` : ''} aria-label="Koule · ${orbVis.name}" ${expedition ? 'tabindex="-1"' : ''} title="Spáruj stejnou barvu vedle koule">${orbVis.id === 'ruby' ? stoneGlyph('orb') : orbVis.icon}</button>`;
                         }
                         const vis = TILE_VISUALS[cell.kind];
                         const isSpecial = cell.special !== 'none';
@@ -1394,11 +1550,11 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
                         const isSpawn = spawnKeys.has(key);
                         const iceClass = cell.ice ? `m3-ice-${cell.ice}` : '';
                         const chainClass = cell.chained ? 'm3-chained' : '';
-                        const spVisual = cell.special !== 'none' ? SPECIAL_VISUALS[cell.special] : null;
                         return `
-                          <button class="m3-cell ${slotParity} ${hasCarpet} ${iceClass} ${chainClass} ${isSel ? 'sel' : ''} ${isHint ? 'm3-hint' : ''} ${isSpecial ? `special m3-special-tile m3-sp-${cell.special}` : ''} ${isRainbow ? 'rainbow' : ''} ${isClr ? 'm3-clearing' : ''} ${isDrop ? 'm3-drop' : ''} ${isSpawn ? 'm3-spawn-pop' : ''}" style="background:${spVisual ? spVisual.bg : vis.bg}" data-r="${r}" data-c="${c}">
-                            ${spVisual ? spVisual.svg : vis.svg}
-                            ${cell.chained ? '<em class="m3-chain-badge">⛓️</em>' : ''}
+                          <button class="m3-cell ${slotParity} ${hasCarpet} ${iceClass} ${chainClass} ${isSel ? 'sel' : ''} ${isHint ? 'm3-hint' : ''} ${isSpecial ? `special m3-special-tile m3-sp-${cell.special}` : ''} ${isRainbow ? 'rainbow' : ''} ${isClr ? (destroying ? 'm3-clearing m3-destroying' : 'm3-clearing') : ''} ${fall ? 'm3-drop' : ''} ${isSpawn ? 'm3-spawn-pop' : ''}" data-r="${r}" data-c="${c}" data-stone="${vis.id}" ${fall ? `style="--m3-fall:${fall}"` : ''} aria-label="${cell.special !== 'none' ? `${helpers[cell.special][0]}, ` : ''}${vis.name}${cell.ice ? ' s ledem' : cell.chained ? ', zamčený kámen' : ''}" aria-pressed="${!!isSel}" ${expedition ? `tabindex="${r === 0 && c === 0 ? 0 : -1}"` : ''}>
+                            ${cell.special === 'none' ? vis.icon : stoneGlyph(cell.special)}
+                            ${isSpecial ? `<span class="m3-base-stone" aria-hidden="true">${vis.icon}</span>` : ''}
+                            ${cell.chained ? `<span class="m3-padlock">${LOCK_ICON}</span>` : ''}
                           </button>
                         `;
                       })
@@ -1410,18 +1566,13 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
           </div>
 
           <div class="m3-side-right">
-            <button class="m3-booster-btn ${activeTool === 'hammer' ? 'active' : ''}" id="bst-hammer" ${boosters.hammer <= 0 ? 'disabled' : ''}>
-              🔨<span>Kladivo</span><em>${boosters.hammer}</em>
-            </button>
-            <button class="m3-booster-btn ${activeTool === 'row' ? 'active' : ''}" id="bst-row" ${boosters.row <= 0 ? 'disabled' : ''}>
-              ↔️<span>Řádek</span><em>${boosters.row}</em>
-            </button>
-            <button class="m3-booster-btn ${activeTool === 'col' ? 'active' : ''}" id="bst-col" ${boosters.col <= 0 ? 'disabled' : ''}>
-              ↕️<span>Sloupec</span><em>${boosters.col}</em>
-            </button>
-            <button class="m3-booster-btn" id="bst-shuffle" ${boosters.shuffle <= 0 ? 'disabled' : ''}>
-              🔀<span>Míchat</span><em>${boosters.shuffle}</em>
-            </button>
+            ${(Object.keys(TOOL_LABELS) as Array<keyof typeof TOOL_LABELS>).map(tool => {
+              return `<button class="m3-booster-btn ${activeTool === tool ? 'active' : ''}" id="bst-${tool}" data-tool="${tool}"
+                ${tool === 'shuffle' ? '' : `aria-pressed="${activeTool === tool}"`}
+                ${boosters[tool] <= 0 ? 'disabled' : ''} ${busy || phase !== 'playing' ? 'aria-disabled="true"' : ''}>
+                ${toolIcon(tool)}<span>${toolLabels[tool]}</span><em>${boosters[tool]}</em>
+              </button>`;
+            }).join('')}
           </div>
         </div>
 
@@ -1429,11 +1580,12 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
           phase === 'won'
             ? `<div class="m3-result-overlay">
                 <div class="m3-result win">
-                  <div class="m3-result-crown">🏆</div>
-                  <h4>Level ${currentLevel} dokončen!</h4>
-                  <div class="m3-result-pts">🏅 +${lastEarnedPoints} bodů výzev</div>
+                  ${expedition ? `<img class="m3-result-medal" src="${ART}chest.webp" alt="">` : ''}
+                  <h4>${expedition ? 'Zásoby jsou připravené' : `Level ${currentLevel} dokončen!`}</h4>
+                  <div class="m3-result-pts">${expedition ? `<strong>+30 ${coinIcon}</strong><span>+2 lovci</span>` : `+${lastEarnedPoints} bodů výzev`}</div>
+                  ${expedition ? `<div class="m3-find"><img src="${ART}amber.webp" alt=""><p><strong>Jantar do stodoly</strong><span>Jantar je zkamenělá pryskyřice. V Dánsku z něj lidé v mladší době kamenné vyráběli korálky.</span></p></div>` : ''}
                   <div class="modal-actions-row">
-                    <button class="btn-primary m3-result-cta" id="m3-next">Další level ▶</button>
+                    <button class="btn-primary m3-result-cta" id="m3-next">${expedition ? 'Vyrazit s lovci' : 'Další level ▶'}</button>
                     <button class="btn-secondary btn-sm" id="m3-done">Zpět do města</button>
                   </div>
                 </div>
@@ -1441,10 +1593,9 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
             : phase === 'lost'
             ? `<div class="m3-result-overlay">
                 <div class="m3-result lose">
-                  <div class="m3-result-crown">⏳</div>
                   <h4>Došly tahy!</h4>
                   <div class="modal-actions-row">
-                    ${opts.tcash >= 5 ? `<button class="btn-primary m3-result-cta" id="m3-buy-moves">+5 tahů (5 💵)</button>` : ''}
+                    ${!expedition && opts.tcash >= 5 ? `<button class="btn-primary m3-result-cta" id="m3-buy-moves">+5 tahů (5 💵)</button>` : ''}
                     <button class="btn-secondary btn-sm" id="m3-retry">Zkusit znovu</button>
                   </div>
                 </div>
@@ -1454,6 +1605,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       </div>
     `;
 
+    bindRules();
     container.querySelector('#m3-close')?.addEventListener('click', () => {
       clearHintTimer();
       opts.onClose();
@@ -1465,13 +1617,15 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     resetHintTimer();
 
     container.querySelector('#m3-next')?.addEventListener('click', () => {
+      if (expedition) return opts.onContinue?.();
       currentLevel++;
       phase = 'launch';
       render();
     });
 
     container.querySelector('#m3-retry')?.addEventListener('click', () => {
-      phase = 'launch';
+      if (expedition) initBoard([]);
+      phase = expedition ? 'playing' : 'launch';
       render();
     });
 
@@ -1484,24 +1638,91 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       }
     });
 
-    container.querySelector('#bst-hammer')?.addEventListener('click', () => {
-      audio.playPop();
-      activeTool = activeTool === 'hammer' ? null : 'hammer';
-      render();
-    });
-    container.querySelector('#bst-row')?.addEventListener('click', () => {
-      audio.playPop();
-      activeTool = activeTool === 'row' ? null : 'row';
-      render();
-    });
-    container.querySelector('#bst-col')?.addEventListener('click', () => {
-      audio.playPop();
-      activeTool = activeTool === 'col' ? null : 'col';
-      render();
-    });
-    container.querySelector('#bst-shuffle')?.addEventListener('click', shuffleBoard);
+    for (const tool of ['hammer', 'row', 'col'] as const) {
+      const selector = `#bst-${tool}`;
+      container.querySelector(selector)?.addEventListener('click', event => {
+        if (busy || phase !== 'playing') return;
+        audio.playPop();
+        activeTool = activeTool === tool ? null : tool;
+        touchTarget = null;
+        selected = null;
+        keyboardCell = null;
+        render();
+        if ((event as MouseEvent).detail === 0) {
+          const focusSelector = activeTool ? '#m3-board .m3-cell' : selector;
+          container.querySelector<HTMLButtonElement>(focusSelector)?.focus({ preventScroll: true });
+        }
+      });
+    }
+    container.querySelector('#bst-shuffle')?.addEventListener('click', () => void shuffleBoard());
 
     const board = container.querySelector<HTMLElement>('#m3-board');
+
+    function focusCell(r: number, c: number): void {
+      board?.querySelector<HTMLButtonElement>(`.m3-cell[data-r="${r}"][data-c="${c}"]`)?.focus({ preventScroll: true });
+    }
+
+    function previewTool(target: BoardPosition | null): void {
+      const tool = activeTool;
+      board?.querySelectorAll<HTMLButtonElement>('.m3-cell').forEach(cell => {
+        const position = { r: Number(cell.dataset.r), c: Number(cell.dataset.c) };
+        cell.classList.toggle('m3-tool-target', !!(tool && target && inToolTarget(tool, target, position)));
+      });
+      const note = container.querySelector<HTMLElement>('.m3-tool-note, .expedition-match-note');
+      if (note && tool) note.textContent = touchTarget ? 'Klepni znovu do zvýrazněné oblasti.' : TOOL_PROMPTS[tool];
+    }
+
+    board?.addEventListener('pointerover', event => {
+      if (!activeTool || touchTarget || event.pointerType !== 'mouse') return;
+      const cell = (event.target as HTMLElement).closest<HTMLButtonElement>('.m3-cell');
+      previewTool(cell ? { r: Number(cell.dataset.r), c: Number(cell.dataset.c) } : null);
+    });
+    board?.addEventListener('pointerleave', () => {
+      if (activeTool && !touchTarget) previewTool(null);
+    });
+    board?.addEventListener('focusin', event => {
+      if (!activeTool || touchTarget) return;
+      const cell = (event.target as HTMLElement).closest<HTMLButtonElement>('.m3-cell');
+      if (cell?.matches(':focus-visible')) previewTool({ r: Number(cell.dataset.r), c: Number(cell.dataset.c) });
+    });
+
+    if (expedition && keyboardCell) {
+      if (phase === 'playing') focusCell(keyboardCell.r, keyboardCell.c);
+      else container.querySelector<HTMLButtonElement>(phase === 'won' ? '#m3-next' : '#m3-retry')?.focus();
+    }
+
+    board?.addEventListener('keydown', (e) => {
+      if ((!expedition && !activeTool) || busy || phase !== 'playing') return;
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.m3-cell');
+      if (!btn) return;
+      if (e.key === 'Escape' && activeTool) {
+        e.preventDefault();
+        e.stopPropagation();
+        const selector = `#bst-${activeTool}`;
+        activeTool = null;
+        touchTarget = null;
+        keyboardCell = null;
+        render();
+        container.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
+        return;
+      }
+      const r = Number(btn.dataset.r);
+      const c = Number(btn.dataset.c);
+      const dr = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+      const dc = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (dr || dc) {
+        e.preventDefault();
+        const nr = Math.min(SIZE - 1, Math.max(0, r + dr));
+        const nc = Math.min(SIZE - 1, Math.max(0, c + dc));
+        keyboardCell = { r: nr, c: nc };
+        focusCell(nr, nc);
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        keyboardCell = { r, c };
+        if (activeTool) void applyActiveTool(r, c);
+        else chooseCell(r, c);
+      }
+    });
 
     const clearDragVisuals = (): void => {
       board?.querySelectorAll<HTMLButtonElement>('.m3-cell').forEach((el) => {
@@ -1518,6 +1739,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
     };
 
     board?.addEventListener('pointerdown', (e) => {
+      keyboardCell = null;
       if (busy || phase !== 'playing') return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.m3-cell');
@@ -1525,12 +1747,17 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       const r = Number(btn.dataset.r);
       const c = Number(btn.dataset.c);
       if (activeTool) {
-        void applyActiveTool(r, c);
+        const target = { r, c };
+        if (e.pointerType === 'touch' && (!touchTarget || !inToolTarget(activeTool, touchTarget, target))) {
+          touchTarget = target;
+          previewTool(target);
+        } else {
+          void applyActiveTool(r, c);
+        }
         return;
       }
       const cur = grid[r]?.[c];
-      if (!cur || cur.blocked || cur.kind < 0 || cur.chained) {
-        if (cur?.chained) audio.playError();
+      if (!isMovable(cur)) {
         return;
       }
       e.preventDefault();
@@ -1568,7 +1795,7 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
       const { tr, tc, axis } = getNeighbor(dragStart.r, dragStart.c, dx, dy);
       const inBounds = tr >= 0 && tr < SIZE && tc >= 0 && tc < SIZE;
       const nCell = inBounds ? grid[tr]?.[tc] : null;
-      const movable = Boolean(nCell && !nCell.blocked && nCell.kind >= 0);
+      const movable = isMovable(nCell);
 
       const maxTravel = movable ? dragStart.cellSize : dragStart.cellSize * 0.25;
       const rawDelta = axis === 'h' ? dx : dy;
@@ -1619,18 +1846,19 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         const { tr, tc } = getNeighbor(start.r, start.c, dx, dy);
         if (tr >= 0 && tr < SIZE && tc >= 0 && tc < SIZE) {
           const nCell = grid[tr]?.[tc];
-          if (nCell && !nCell.blocked && nCell.kind >= 0) {
+          if (isMovable(nCell)) {
             void trySwap(start.r, start.c, tr, tc);
           }
         }
         return;
       }
 
-      const r = start.r;
-      const c = start.c;
+      chooseCell(start.r, start.c);
+    };
+
+    function chooseCell(r: number, c: number): void {
       const cur = grid[r]?.[c];
-      if (!cur || cur.blocked || cur.kind < 0 || cur.chained) {
-        if (cur?.chained) audio.playError();
+      if (!isMovable(cur)) {
         return;
       }
 
@@ -1643,7 +1871,8 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
           movesUsed++;
           selected = null;
           comboCount = 0;
-          void resolveAllClears(new Set([`${r},${c}`]), [], cur.special === 'rainbow' ? { r, c } : undefined);
+          const target = new Set([`${r},${c}`]);
+          void resolveAllClears(target, [], undefined, target);
         } else {
           selected = null;
           render();
@@ -1654,11 +1883,22 @@ export function openMatch3Modal(container: HTMLElement, opts: Match3Options): vo
         selected = { r, c };
         render();
       }
-    };
+    }
 
     board?.addEventListener('pointerup', handlePointerEnd);
     board?.addEventListener('pointercancel', handlePointerEnd);
   }
 
+  if (expedition) {
+    initBoard([]);
+    phase = 'playing';
+  }
   render();
+  return () => {
+    disposed = true;
+    rulesDialog?.remove();
+    activePause?.finish();
+    if (infoTimer !== null) window.clearTimeout(infoTimer);
+    clearHintTimer();
+  };
 }

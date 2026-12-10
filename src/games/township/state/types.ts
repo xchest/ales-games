@@ -106,6 +106,12 @@ export interface MarketOffer {
 }
 
 export interface TownshipState {
+  palisadeExpedition?: 1 | 2 | 3;
+  bandits?: {
+    dueAt: number;
+    pressure: number;
+    lastOutcome?: { kind: 'theft' | 'defense' | 'hideout'; coins: number };
+  };
   version: number;
   mapVersion?: number;
   townName: string;
@@ -123,6 +129,7 @@ export interface TownshipState {
   ship: CargoShipState;
   expansions: ExpansionZone[];
   lastBonusChestAt: number | null;
+  lastFishingAt?: number;
   match3Level: number;
   match3Streak: number;
   runnerStage: number;
