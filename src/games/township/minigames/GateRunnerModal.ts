@@ -1,4 +1,5 @@
 import { audio } from '../../../shared/audio';
+import { drawTrainingGate, drawTrainingSquad } from './trainingArt';
 
 type WeaponType = 'basic' | 'spread' | 'rapid' | 'rocket';
 type RewardKind = 'spread' | 'rapid' | 'rocket' | 'shield' | 'freeze' | 'gold' | 'reinforce';
@@ -145,8 +146,11 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   let shakeTimer = 0;
   let distance = 0;
   const gateRows = 6 + Math.min(2, Math.floor(opts.stage / 2));
-  const totalDistance = expedition ? 400 : (gateRows + 1) * 290 + 110;
-  let gameState: 'ready' | 'playing' | 'won' | 'lost' = expedition ? 'ready' : 'playing';
+  const firstGateY = 238;
+  const rowSpacing = 290;
+  const bossStartY = firstGateY - gateRows * rowSpacing - 110;
+  const totalDistance = expedition ? 400 : 135 - bossStartY;
+  let gameState: 'ready' | 'playing' | 'won' | 'lost' = 'ready';
   let expeditionRoute: GateObj['side'] | undefined;
   let rafId = 0;
   let lastTime = performance.now();
@@ -197,14 +201,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     : 'Vlevo jsou posily, vpravo bedna a šelma.';
   const coinImg = loadImg(`${art}coin.webp`);
   const coinIcon = `<img src="${art}coin.webp" class="minigame-coin" alt="mincí">`;
-  const treeImg = loadImg('./sprites/africa_baobab.png');
+  const trainingTrail = expedition ? null : loadImg(`${art}training-trail.webp`);
   const crateImg = loadImg(`${art}chest.webp`);
-  const terrainImg = loadImg('./sprites/savanna_tile.jpg');
-  let terrainPat: CanvasPattern | null = null;
-  terrainImg.onload = () => {
-    terrainPat = ctx.createPattern(terrainImg, 'repeat');
-  };
-
   function addFloatingMsg(x: number, y: number, text: string, color = '#fef08a'): void {
     const duration = expedition ? 1.55 : 1.15;
     floatMsgs.push({ x, y, text, color, life: duration, maxLife: duration });
@@ -312,9 +310,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     const pickupPool: PickupKind[] = ['gold', 'shield', 'freeze', 'reinforce'];
 
     for (let i = 1; i <= gateRows; i++) {
-      const gy = -i * 290;
+      const gy = firstGateY - (i - 1) * rowSpacing;
       const goodLeft = i % 2 === 1;
-      const leftOp: GateObj['op'] = goodLeft ? (i % 3 === 0 ? 'mul' : 'add') : 'sub';
+      const leftOp: GateObj['op'] = i === 2 ? 'mul' : goodLeft ? (i % 3 === 0 ? 'mul' : 'add') : 'sub';
       const rightOp: GateObj['op'] = !goodLeft ? (i % 3 === 0 ? 'mul' : 'add') : i % 4 === 0 ? 'div' : 'sub';
       const moving = opts.stage >= 2 && i % 2 === 0;
 
@@ -410,7 +408,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
     const bossHp = 38 + opts.stage * 24;
     enemies.push({
-      y: -(gateRows + 1) * 290 - 110,
+      y: bossStartY,
       x: W / 2,
       hp: bossHp,
       maxHp: bossHp,
@@ -421,12 +419,12 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
   container.classList.remove('hidden');
   container.innerHTML = `
-    <div class="ts-modal runner-modal minigame-modal ts-modal-fullscreen ${expedition ? 'expedition-runner' : ''}">
+    <div class="ts-modal runner-modal minigame-modal ts-modal-fullscreen ${expedition ? 'expedition-runner' : 'training-runner choosing-stance'}">
       <div class="modal-head">
         <h3>Vojáci <small>${expedition ? opts.missionName ?? 'Stezka pro dřevo' : `${opts.unitName} · Vlna ${opts.stage}`}</small></h3>
         <div class="m3-head-actions">
           ${expedition ? '<button class="m3-rules-button m3-help-trigger" id="run-help-open" type="button" aria-label="Nápověda k Vojákům" aria-haspopup="dialog">?</button>' : ''}
-          <button class="modal-close" id="run-close" aria-label="Zavřít výpravu">×</button>
+          <button class="modal-close" id="run-close" aria-label="Zavřít ${expedition ? 'výpravu' : 'trénink'}">×</button>
         </div>
       </div>
       <div class="runner-hud">
@@ -435,12 +433,28 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       </div>
       <div class="runner-stage">
         <canvas id="run-canvas" width="${W}" height="${H}" class="runner-canvas" aria-label="${expedition ? routeHint : 'Bojiště'}"></canvas>
-        ${expedition ? '<button class="btn-primary expedition-start" id="run-start">Vyrazit na stezku <span aria-hidden="true">→</span></button>' : ''}
+        ${expedition ? '<button class="btn-primary expedition-start" id="run-start">Vyrazit na stezku <span aria-hidden="true">→</span></button>' : `
+          <section class="training-brief" aria-labelledby="training-title">
+            <img class="training-art" src="${art}training-hunters.webp" alt="">
+            <div class="training-order">
+              <h4 id="training-title">Zvol taktiku</h4>
+              <div class="training-choices" role="group" aria-labelledby="training-title">
+                <button type="button" class="stance-choice" id="mode-atk" aria-pressed="true">
+                  <strong>Útok</strong><small>Rychlý postup</small>
+                </button>
+                <button type="button" class="stance-choice" id="mode-def" aria-pressed="false">
+                  <strong>Obrana</strong><small>Pomalejší postup</small>
+                </button>
+              </div>
+              <p class="training-loadout" id="run-loadout" aria-live="polite">V oddílu: ${startingSquad} · Bez štítu</p>
+              <button type="button" class="training-start" id="run-start">Spustit vlnu ${opts.stage} <span aria-hidden="true">→</span></button>
+            </div>
+          </section>`}
       </div>
       <div class="runner-controls" role="group" aria-label="Ovládání oddílu">
         <button class="runner-steer" id="run-left" aria-label="Pohyb doleva"><span aria-hidden="true">←</span></button>
-        <button class="tab-btn runner-mode active" id="mode-atk" aria-pressed="true"><img class="runner-action-icon" src="${art}arrow.webp" alt="">Útok ${expedition ? '<kbd>1</kbd>' : ''}</button>
-        <button class="tab-btn runner-mode" id="mode-def" aria-pressed="false"><span class="runner-action-icon runner-action-shield" aria-hidden="true"></span>Obrana ${expedition ? '<kbd>2</kbd>' : ''}</button>
+        ${expedition ? `<button class="tab-btn runner-mode active" id="mode-atk" aria-pressed="true"><img class="runner-action-icon" src="${art}arrow.webp" alt="">Útok <kbd>1</kbd></button>
+        <button class="tab-btn runner-mode" id="mode-def" aria-pressed="false"><span class="runner-action-icon runner-action-shield" aria-hidden="true"></span>Obrana <kbd>2</kbd></button>` : '<span class="training-stance" id="run-stance-label">Útok</span>'}
         <button class="runner-steer" id="run-right" aria-label="Pohyb doprava"><span aria-hidden="true">→</span></button>
       </div>
       <div id="run-footer" class="runner-footer">
@@ -480,8 +494,16 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   });
   const heldPointers = new Map<number, number>();
   const expeditionHelp = footer.innerHTML;
+  const trainingModal = container.querySelector<HTMLElement>('.training-runner');
   container.querySelector('#run-start')?.addEventListener('click', (e) => {
-    (e.currentTarget as HTMLButtonElement).remove();
+    if (gameState !== 'ready') return;
+    if (trainingModal) {
+      trainingModal.classList.remove('choosing-stance');
+      container.querySelector<HTMLButtonElement>('#run-left')?.focus({ preventScroll: true });
+    } else {
+      (e.currentTarget as HTMLButtonElement).remove();
+    }
+    clearInput();
     opts.onStart?.();
     gameState = 'playing';
   });
@@ -531,28 +553,24 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   container.querySelector('#run-close')?.addEventListener('click', closeModal);
   const btnAtk = container.querySelector<HTMLButtonElement>('#mode-atk');
   const btnDef = container.querySelector<HTMLButtonElement>('#mode-def');
-  btnAtk?.addEventListener('click', () => {
-    if (!expedition && distance > 15) return;
-    mode = 'attack';
-    btnAtk.classList.add('active');
-    btnAtk.setAttribute('aria-pressed', 'true');
-    btnDef?.classList.remove('active');
-    btnDef?.setAttribute('aria-pressed', 'false');
-    updateStatusBar();
-  });
-  btnDef?.addEventListener('click', () => {
-    if (!expedition && distance > 15) return;
-    mode = 'defense';
-    btnDef.classList.add('active');
-    btnDef.setAttribute('aria-pressed', 'true');
-    btnAtk?.classList.remove('active');
-    btnAtk?.setAttribute('aria-pressed', 'false');
+  function chooseMode(next: typeof mode): void {
+    if (!expedition && gameState !== 'ready') return;
+    mode = next;
+    const defending = mode === 'defense';
+    btnAtk?.classList.toggle('active', !defending);
+    btnAtk?.setAttribute('aria-pressed', String(!defending));
+    btnDef?.classList.toggle('active', defending);
+    btnDef?.setAttribute('aria-pressed', String(defending));
     if (!expedition) {
-      squad = Math.max(squad, 5 + Math.floor(opts.stage / 2) + milBonus);
-      shield = Math.max(shield, 1);
+      squad = defending ? startingSquad + 1 : startingSquad;
+      shield = defending ? 1 : 0;
+      container.querySelector<HTMLElement>('#run-loadout')!.textContent = `V oddílu: ${squad} · ${defending ? '1 štít' : 'Bez štítu'}`;
+      container.querySelector<HTMLElement>('#run-stance-label')!.textContent = defending ? 'Obrana' : 'Útok';
     }
     updateStatusBar();
-  });
+  }
+  btnAtk?.addEventListener('click', () => chooseMode('attack'));
+  btnDef?.addEventListener('click', () => chooseMode('defense'));
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (helpDialog?.open) return;
@@ -762,17 +780,25 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     playerX = W / 2;
     targetX = W / 2;
     distance = 0;
-    gameState = 'playing';
+    gameState = expedition ? 'playing' : 'ready';
     footer.innerHTML = expeditionHelp;
     buildTrack();
-    updateStatusBar();
+    clearInput();
+    fireTimer = 0;
+    if (trainingModal) {
+      trainingModal.classList.add('choosing-stance');
+      chooseMode(mode);
+      (mode === 'defense' ? btnDef : btnAtk)?.focus({ preventScroll: true });
+    } else {
+      updateStatusBar();
+    }
   }
 
   function step(now: number): void {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     const t = now / 1000;
     lastTime = now;
-    if (helpDialog?.open) {
+    if (helpDialog?.open || (!expedition && gameState === 'ready')) {
       rafId = requestAnimationFrame(step);
       return;
     }
@@ -967,11 +993,13 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
       // Scroll gates
       for (const g of gates) {
+        const previousY = g.y;
         if (!bossInArena) g.y += speed * dt;
-        if (!g.hit && g.y >= H - 82 && g.y <= H - 42) {
+        if (gameState === 'playing' && !g.hit && previousY < H - 82 && g.y >= H - 82) {
+          // Both gates cross together. Retire the row and apply only the occupied lane.
+          g.hit = true;
           const isLeft = playerX < W / 2;
           if ((g.side === 'left' && isLeft) || (g.side === 'right' && !isLeft)) {
-            g.hit = true;
             if (expedition) {
               if (expeditionRoute) continue;
               expeditionRoute = g.side;
@@ -985,11 +1013,12 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
             else if (g.op === 'mul') squad *= g.val;
             else if (g.op === 'sub') squad -= g.val;
             else if (g.op === 'div') squad = Math.floor(squad / g.val);
-            addFloatingMsg(playerX, H - 120, `${formatGate(g)} vojáků!`, g.op === 'add' || g.op === 'mul' ? '#4ade80' : '#fca5a5');
+            addFloatingMsg(playerX, H - 157, `${formatGate(g)} vojáků!`, g.op === 'add' || g.op === 'mul' ? '#4ade80' : '#fca5a5');
             if (g.op === 'add' || g.op === 'mul') audio.playChime();
             else audio.playError();
-            if (squad <= 0) {
-              squad = 0;
+            squad = Math.max(0, squad);
+            updateStatusBar();
+            if (squad === 0) {
               gameState = 'lost';
               showResultButtons(false);
             }
@@ -1114,105 +1143,21 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   }
 
   function drawTerrain(): void {
-    // Sunlit horizon sky
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, 70);
-    skyGrad.addColorStop(0, '#0284c7');
-    skyGrad.addColorStop(1, '#bae6fd');
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, W, 70);
-
-    // Textured scrolling terrain on both sides of the track
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 50, W, H - 50);
-    ctx.clip();
-    if (terrainPat) {
-      const tShiftY = (distance * 0.85) % 512;
-      ctx.translate(0, tShiftY);
-      ctx.fillStyle = terrainPat;
-      ctx.fillRect(0, -tShiftY, W, H + 512);
+    if (trainingTrail?.complete && trainingTrail.naturalWidth) {
+      ctx.drawImage(trainingTrail, 0, 0, W, H);
     } else {
-      ctx.fillStyle = '#a38d4e';
-      ctx.fillRect(0, 50, W, H - 50);
+      ctx.fillStyle = '#b49867';
+      ctx.fillRect(0, 0, W, H);
     }
-    ctx.restore();
 
-    // Soft atmospheric horizon haze
-    const hazeGrad = ctx.createLinearGradient(0, 50, 0, 120);
-    hazeGrad.addColorStop(0, 'rgba(186, 230, 253, 0.45)');
-    hazeGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
-    ctx.fillStyle = hazeGrad;
-    ctx.fillRect(0, 50, W, 70);
-
-    const roadTopHalf = 78;
-    const roadBotLeft = LANE_LEFT - 8;
-    const roadBotRight = LANE_RIGHT + 8;
-
-    // Symmetrical perspective road surface
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(W / 2 - roadTopHalf, 50);
-    ctx.lineTo(W / 2 + roadTopHalf, 50);
-    ctx.lineTo(roadBotRight, H);
-    ctx.lineTo(roadBotLeft, H);
-    ctx.closePath();
-    const roadGrad = ctx.createLinearGradient(0, 50, 0, H);
-    roadGrad.addColorStop(0, '#b89b6a');
-    roadGrad.addColorStop(1, '#9c7e4c');
-    ctx.fillStyle = roadGrad;
-    ctx.fill();
-    ctx.clip();
-
-    // Perspective scrolling center dashed line
-    const dashStep = 44;
-    const dashOff = (distance * 1.0) % dashStep;
-    ctx.fillStyle = 'rgba(254, 243, 199, 0.52)';
-    for (let y = 50 - dashStep + dashOff; y < H; y += dashStep) {
-      const prog = Math.max(0, Math.min(1, (y - 50) / (H - 50)));
-      const dw = 2 + prog * 3.5;
-      const dh = 10 + prog * 14;
-      ctx.fillRect(W / 2 - dw / 2, y, dw, dh);
-    }
-    ctx.restore();
-
-    // Symmetrical stone curbs along both edges
-    ctx.strokeStyle = '#78716c';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(W / 2 - roadTopHalf, 50);
-    ctx.lineTo(roadBotLeft, H);
-    ctx.moveTo(W / 2 + roadTopHalf, 50);
-    ctx.lineTo(roadBotRight, H);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#d6c7a9';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(W / 2 - roadTopHalf, 50);
-    ctx.lineTo(roadBotLeft, H);
-    ctx.moveTo(W / 2 + roadTopHalf, 50);
-    ctx.lineTo(roadBotRight, H);
-    ctx.stroke();
-
-    // Scrolling roadside trees cleanly outside curbs
-    if (treeImg.complete && treeImg.naturalWidth > 0) {
-      for (let i = 0; i < 6; i++) {
-        const ty = 70 + ((i * 88 + distance * 0.85) % (H - 40));
-        const { left: roadLeft, right: roadRight, prog } = getRoadBounds(ty);
-        const tw = 28 + prog * 24;
-        const th = (treeImg.height / treeImg.width) * tw;
-        const leftX = roadLeft - tw * 0.55 - 8;
-        const rightX = roadRight + tw * 0.55 + 8;
-
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
-        ctx.beginPath();
-        ctx.ellipse(leftX, ty - 2, tw * 0.36, 4 + prog * 3, 0, 0, Math.PI * 2);
-        ctx.ellipse(rightX, ty - 2, tw * 0.36, 4 + prog * 3, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.drawImage(treeImg, leftX - tw / 2, ty - th, tw, th);
-        ctx.drawImage(treeImg, rightX - tw / 2, ty - th, tw, th);
-      }
+    // Small paired trail marks move past the squad and keep the lane boundary legible.
+    for (let i = 0; i < 12; i++) {
+      const y = 55 + (i * 43 + distance) % (H - 55);
+      const { prog } = getRoadBounds(y);
+      ctx.fillStyle = 'rgba(86, 57, 34, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(W / 2 + (i % 2 ? 3 : -3), y, 0.7 + prog * 1.3, 1 + prog * 3, 0.2, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -1306,28 +1251,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         continue;
       }
 
-      const isGood = g.op === 'add' || g.op === 'mul';
-
-      const grad = ctx.createLinearGradient(gx, g.y - 22, gx, g.y + 22);
-      grad.addColorStop(0, isGood ? 'rgba(59, 130, 246, 0.88)' : 'rgba(239, 68, 68, 0.88)');
-      grad.addColorStop(1, isGood ? 'rgba(29, 78, 216, 0.68)' : 'rgba(153, 27, 27, 0.68)');
-      ctx.fillStyle = grad;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(gx, g.y - 21, gw, 42, 9);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(gx - 2, g.y - 23, 5, 46);
-      ctx.fillRect(gx + gw - 3, g.y - 23, 5, 46);
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `900 ${Math.round(16 + prog * 4)}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(formatGate(g), gx + gw / 2, g.y);
+      drawTrainingGate(ctx, gx, g.y, gw, prog, formatGate(g), g.op === 'add' || g.op === 'mul');
     }
 
     // Traps & explosive barrels
@@ -1464,8 +1388,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       ctx.ellipse(spriteX, spriteY + (en.isBoss ? 32 : 18), drawW * 0.4, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      const maxHeight = en.isBoss ? 108 : 68;
+      const drawH = sprite.naturalWidth ? Math.min(maxHeight, sprite.naturalHeight / sprite.naturalWidth * drawW) : maxHeight;
       if (sprite.complete && sprite.naturalWidth > 0) {
-        const drawH = Math.min(en.isBoss ? 108 : 68, (sprite.height / sprite.width) * drawW);
         const spriteW = drawH * sprite.width / sprite.height;
         if (expedition && en.isBoss && counterWindow > 0) {
           ctx.fillStyle = '#ffc76974';
@@ -1480,7 +1405,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       }
 
       const hpWidth = en.isBoss ? 110 : 40;
-      const hpY = en.y + (en.isBoss ? 30 : 15);
+      const hpY = expedition ? en.y + (en.isBoss ? 30 : 15) : Math.max(26, spriteY - drawH + (en.isBoss ? 29 : 14) - 30);
       const hpText = en.isBoss ? `${Math.max(0, en.hp)} / ${en.maxHp}` : `${Math.max(0, en.hp)}`;
       ctx.fillStyle = '#101725ef';
       ctx.beginPath();
@@ -1547,23 +1472,22 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
 
     // Illustrated Blue Squad soldiers
-    const drawCount = Math.min(expedition ? 9 : 12, Math.max(0, squad));
+    if (!expedition) drawTrainingSquad(ctx, soldierImg, playerX, H, squad, t);
+    const drawCount = expedition ? Math.min(9, squad) : 0;
     for (let i = 0; i < drawCount; i++) {
-      const columns = expedition ? 3 : 4;
+      const columns = 3;
       const row = Math.floor(i / columns);
-      const rowSize = expedition ? Math.min(columns, drawCount - row * columns) : columns;
+      const rowSize = Math.min(columns, drawCount - row * columns);
       const col = (i % columns) - (rowSize - 1) / 2;
-      const sx = playerX + col * (expedition ? 39 : 20);
-      const sy = H - (expedition ? 82 : 58) + row * (expedition ? 25 : 12) + Math.sin(t * 14 + i) * 1.5;
+      const sx = playerX + col * 39;
+      const sy = H - 82 + row * 25 + Math.sin(t * 14 + i) * 1.5;
       if (soldierImg.complete && soldierImg.naturalWidth > 0) {
-        const sh = expedition ? (col === 0 && row === 0 ? 78 : 65) : 42;
+        const sh = col === 0 && row === 0 ? 78 : 65;
         const sw = (soldierImg.width / soldierImg.height) * sh;
-        if (expedition) {
-          ctx.fillStyle = '#25190e55';
-          ctx.beginPath();
-          ctx.ellipse(sx, sy + 8, 15, 5, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        ctx.fillStyle = '#25190e55';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy + 8, 15, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.drawImage(soldierImg, sx - sw / 2, sy + 8 - sh, sw, sh);
       }
     }

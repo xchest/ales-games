@@ -170,9 +170,9 @@ export class TownshipApp {
     tickTownship(this.state, Date.now());
     this.mount();
     this.updateBandits();
+    if (initialModal) this.modal = { type: initialModal };
     this.renderHud();
     if (initialModal) {
-      this.modal = { type: initialModal };
       this.renderModal();
     }
   }

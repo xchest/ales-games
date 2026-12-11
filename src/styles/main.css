@@ -4006,6 +4006,111 @@ body,
 .minigame-modal .expedition-start { transform: translateY(28px); padding-inline: 16px; }
 .minigame-modal .expedition-start span { margin-left: 9px; }
 
+.training-runner .runner-controls {
+  grid-template-columns: minmax(52px, 1fr) 1.4fr minmax(52px, 1fr);
+}
+.training-stance { align-self: center; text-align: center; font-weight: 750; }
+.training-brief { display: none; }
+.ts-modal.training-runner.choosing-stance {
+  background: #19201e !important;
+  padding: 0;
+  gap: 0;
+}
+.choosing-stance > .modal-head {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+  padding: max(14px, env(safe-area-inset-top)) 18px 22px;
+  border: none;
+  background: linear-gradient(#101713db, transparent);
+}
+.choosing-stance .modal-head small { color: #eee3ce; }
+.choosing-stance .modal-close { background: #19201e9e; border-color: #fff5; }
+.choosing-stance :is(.runner-hud, .runner-controls, .runner-footer, .runner-canvas) { display: none; }
+.choosing-stance .training-brief {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: end;
+  isolation: isolate;
+  overflow: auto;
+  background: #19201e;
+  color: #fff8e9;
+}
+.training-art {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 14%;
+}
+.training-brief::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(to top, #121b19 1%, #15201cef 17%, #15201ca6 32%, transparent 58%);
+}
+.training-order {
+  box-sizing: border-box;
+  padding: 16px clamp(16px, 5vw, 32px) max(20px, env(safe-area-inset-bottom));
+}
+.training-order h4 {
+  margin: 0 0 14px;
+  color: #fff7e2;
+  font: 800 clamp(28px, 7vw, 48px)/1.04 Georgia, serif;
+  letter-spacing: -.025em;
+  text-shadow: 0 2px 6px #13160f;
+}
+.training-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.training-choices .stance-choice {
+  position: relative;
+  min-height: 64px;
+  padding: 9px 10px;
+  border: 1px solid #f4dfb17a;
+  border-radius: 9px;
+  background: #17201df2;
+  color: #fff2d6;
+  text-align: left;
+  cursor: pointer;
+}
+.stance-choice strong, .stance-choice small { display: block; }
+.stance-choice strong { font: 750 19px/1.2 system-ui, sans-serif; }
+.stance-choice small { margin-top: 3px; font: 500 13px/1.2 system-ui, sans-serif; }
+.training-choices .stance-choice[aria-pressed="true"] { border-color: #ffd18b; box-shadow: inset 0 0 0 1px #ffd18b; background: #673c24f2; }
+.training-choices #mode-def[aria-pressed="true"] { border-color: #97e7d4; box-shadow: inset 0 0 0 1px #97e7d4; background: #16483ef2; }
+.stance-choice[aria-pressed="true"]::after { content: '✓'; position: absolute; top: 7px; right: 10px; font-size: 15px; }
+.training-loadout { margin: 9px 0; color: #fff1d7; text-align: center; font: 650 14px/1.3 system-ui, sans-serif; text-shadow: 0 1px 3px #000; }
+.training-start {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid #ffe3a3;
+  border-radius: 8px;
+  background: linear-gradient(#ffdb92, #eab768);
+  color: #332514;
+  font: 800 17px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+.training-start span { margin-left: 8px; }
+.training-start:active { background: #eab768; }
+.training-brief button:focus-visible { outline: 3px solid white; outline-offset: 2px; }
+@media (min-aspect-ratio: 11/10) {
+  .choosing-stance .training-brief { align-items: center; }
+  .training-art { width: 68%; object-position: center 29%; }
+  .training-brief::before { background: linear-gradient(90deg, transparent 38%, #19201e 68%); }
+  .training-order { margin-left: 64%; width: min(36%, 500px); padding: 16px clamp(16px, 2.4vw, 42px) 16px 0; }
+}
+@media (max-height: 450px) {
+  .choosing-stance > .modal-head { padding-block: 4px; }
+  .training-order h4 { margin-bottom: 6px; font-size: 24px; }
+  .training-choices .stance-choice { min-height: 48px; }
+  .training-start { min-height: 44px; }
+}
+
 @media (max-width: 759px) {
   .ts-modal.minigame-modal { padding: max(8px, env(safe-area-inset-top)) 9px max(8px, env(safe-area-inset-bottom)); gap: 5px; }
   .minigame-modal .modal-head small { display: block; margin: 2px 0 0; }
