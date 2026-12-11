@@ -1299,6 +1299,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
 
     // Only the next decision has projected totals, so two rows cannot be confused.
+    const foregroundBanners: Array<() => void> = [];
     const nextGateY = compareGates ? gates.find(g => !g.hit)?.y : undefined;
     for (const g of gates) {
       if (g.hit || (expedition && expeditionRoute) || g.y < 46 || g.y > H + 40) continue;
@@ -1325,7 +1326,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
       const approaching = g.y > H - 235 && (playerX < divider) === (g.side === 'left');
       const projected = g.y === nextGateY ? gateResult(g, squad) : undefined;
-      drawTrainingGate(ctx, gx, g.y, gw, prog, formatGate(g), g.op === 'add' || g.op === 'mul', approaching, projected, compareGates && g.y >= gateLockY);
+      drawTrainingGate(ctx, gx, g.y, gw, prog, formatGate(g), g.op === 'add' || g.op === 'mul', approaching, foregroundBanners, projected, compareGates && g.y >= gateLockY);
     }
 
     // Traps & explosive barrels
@@ -1628,6 +1629,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       ctx.restore();
     }
 
+    // A chest, a spear or a floating message must not cover the current choice.
+    for (const paintBanner of foregroundBanners) paintBanner();
     ctx.restore();
   }
 
