@@ -170,12 +170,27 @@ export interface TdMonkey {
 }
 
 export interface TdProjectile {
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
-  kind: TowerKind;
+  id: number;
+  sourcePadId: number;
+  sourceKind: TowerKind;
+  targetId: number;
+  launchTargetX: number;
+  launchTargetY: number;
+  flightTime: number;
+  elapsed: number;
+  phase: 'flying' | 'impact';
+  impactAge: number;
+  impactDuration: number;
+  impactTargets: Array<Pick<TdMonkey, 'id' | 'kind' | 'appearance' | 'x' | 'y' | 'carryingGold' | 'segIdx'> & {
+    defeated: boolean;
+  }>;
+  impactX?: number;
+  impactY?: number;
   ttl: number;
+  primaryDamage: number;
+  splashDamage: number;
+  aoeRadius: number;
+  towerSnapshot: PlacedTower;
 }
 
 export type TdPopup = TdPoint & { ttl: number } & ({ text: string } | { thief: MonkeyKind });
@@ -195,6 +210,7 @@ export interface TdState {
   spawnTimer: number;
   wavePause: number;
   nextId: number;
+  nextProjectileId: number;
   spawnedByKind: Partial<Record<MonkeyKind, number>>;
   monkeysDefeated: number;
   bagsSaved: number;
@@ -312,6 +328,7 @@ export function createTdState(maxWaves = 4): TdState {
     spawnTimer: 0.6,
     wavePause: 0,
     nextId: 1,
+    nextProjectileId: 1,
     spawnedByKind: {},
     monkeysDefeated: 0,
     bagsSaved: 0,
@@ -448,14 +465,60 @@ function damageMonkey(m: TdMonkey, dmg: number, tower: PlacedTower): void {
   }
 }
 
-export function tickTd(state: TdState, dt: number): void {
-  if (state.phase !== 'playing' || state.awaitingNextWave) return;
-  const clampedDt = Math.min(Math.max(dt, 0), 0.05);
+export const TD_PROJECTILE_FLIGHT_TIME = 0.18;
+export const TD_PROJECTILE_IMPACT_DURATION = 0.26;
+const SHORT_DEFENSE_SPAWN_SPACING_MULTIPLIER = 1.03;
 
-  state.projectiles = state.projectiles.filter((p) => {
-    p.ttl -= clampedDt;
-    return p.ttl > 0;
+function resolveProjectile(state: TdState, projectile: TdProjectile, target: TdMonkey): void {
+  projectile.phase = 'impact';
+  projectile.impactAge = 0;
+  projectile.ttl = projectile.impactDuration;
+  projectile.impactX = target.x;
+  projectile.impactY = target.y;
+
+  if (projectile.aoeRadius > 0) {
+    for (const raider of state.monkeys) {
+      if (raider.id !== target.id && raider.hp <= 0) continue;
+      if (Math.hypot(raider.x - target.x, raider.y - target.y) > projectile.aoeRadius) continue;
+      damageMonkey(
+        raider,
+        raider.id === target.id ? projectile.primaryDamage : projectile.splashDamage,
+        projectile.towerSnapshot,
+      );
+      projectile.impactTargets.push({
+        id: raider.id, kind: raider.kind, appearance: raider.appearance,
+        x: raider.x, y: raider.y, carryingGold: raider.carryingGold, segIdx: raider.segIdx,
+        defeated: raider.hp <= 0,
+      });
+    }
+  } else {
+    damageMonkey(target, projectile.primaryDamage, projectile.towerSnapshot);
+    projectile.impactTargets.push({
+      id: target.id, kind: target.kind, appearance: target.appearance,
+      x: target.x, y: target.y, carryingGold: target.carryingGold, segIdx: target.segIdx,
+      defeated: target.hp <= 0,
+    });
+  }
+}
+
+export function tickTd(state: TdState, dt: number): void {
+  const clampedDt = Math.min(Math.max(dt, 0), 0.05);
+  const dueProjectiles: TdProjectile[] = [];
+
+  state.projectiles = state.projectiles.filter((projectile) => {
+    if (projectile.phase === 'flying') {
+      const liveTarget = state.monkeys.find(m => m.id === projectile.targetId);
+      if (!liveTarget || liveTarget.hp <= 0) return false;
+      projectile.elapsed += clampedDt;
+      if (projectile.elapsed >= projectile.flightTime) dueProjectiles.push(projectile);
+      return projectile.ttl > 0;
+    }
+    projectile.impactAge += clampedDt;
+    projectile.ttl -= clampedDt;
+    return projectile.ttl > 0;
   });
+  // Keep the final impact visible after a kill clears a wave or ends the game.
+  if (state.phase !== 'playing' || state.awaitingNextWave) return;
   state.popups = state.popups.filter((p) => {
     p.y -= clampedDt * 8;
     p.ttl -= clampedDt;
@@ -476,7 +539,8 @@ export function tickTd(state: TdState, dt: number): void {
     if (state.spawnTimer <= 0) {
       const next = state.spawnQueue.shift()!;
       spawnMonkey(state, next);
-      state.spawnTimer = tdWave(state.wave).spacing;
+      state.spawnTimer = tdWave(state.wave).spacing
+        * (state.maxWaves === LONG_DEFENSE_WAVES ? 1 : SHORT_DEFENSE_SPAWN_SPACING_MULTIPLIER);
     }
   }
 
@@ -487,6 +551,12 @@ export function tickTd(state: TdState, dt: number): void {
     m.burnTimer = Math.max(0, m.burnTimer! - clampedDt);
     if (m.burnTimer === 0) m.burnDps = 0;
   }
+  for (const projectile of dueProjectiles) {
+    const liveTarget = state.monkeys.find(m => m.id === projectile.targetId && m.hp > 0);
+    if (liveTarget) resolveProjectile(state, projectile, liveTarget);
+    else projectile.ttl = 0;
+  }
+  state.projectiles = state.projectiles.filter(projectile => projectile.ttl > 0);
   for (const t of state.towers) {
     if (state.rescueLesson && !state.markUsed) continue;
     const pad = TOWER_PADS[t.padId];
@@ -516,24 +586,37 @@ export function tickTd(state: TdState, dt: number): void {
     const dmg = Math.round(def.damage * damageMult * (1 + (t.level - 1) * 0.45));
     const markedMult = t.specialization === 'hunter-sight' ? 2 : 1.5;
     const aimedDamage = target === marked ? Math.round(dmg * markedMult) : dmg;
-    state.projectiles.push({ fromX: pad.x, fromY: pad.y, toX: target.x, toY: target.y, kind: t.kind, ttl: 0.18 });
-
     const aoeRadius = t.specialization === 'wide-net' ? 8
       : t.specialization === 'stone-rain' ? def.aoeRadius + 7 : def.aoeRadius;
-    if (aoeRadius > 0) {
-      for (const m of state.monkeys) {
-        if (Math.hypot(m.x - target.x, m.y - target.y) <= aoeRadius) {
-          damageMonkey(m, m === target ? aimedDamage : dmg, t);
-        }
-      }
-    } else {
-      damageMonkey(target, aimedDamage, t);
-    }
+    state.projectiles.push({
+      id: state.nextProjectileId++,
+      sourcePadId: t.padId,
+      sourceKind: t.kind,
+      targetId: target.id,
+      launchTargetX: target.x,
+      launchTargetY: target.y,
+      flightTime: TD_PROJECTILE_FLIGHT_TIME,
+      elapsed: 0,
+      phase: 'flying',
+      impactAge: 0,
+      impactDuration: TD_PROJECTILE_IMPACT_DURATION,
+      impactTargets: [],
+      ttl: TD_PROJECTILE_FLIGHT_TIME,
+      primaryDamage: aimedDamage,
+      splashDamage: dmg,
+      aoeRadius,
+      towerSnapshot: { ...t },
+    });
   }
 
   const survivors: TdMonkey[] = [];
   for (const m of state.monkeys) {
+    const hasIncomingAttack = state.projectiles.some(p => p.phase === 'flying' && p.targetId === m.id);
     if (m.hp <= 0) {
+      if (hasIncomingAttack) {
+        survivors.push(m);
+        continue;
+      }
       state.monkeysDefeated++;
       state.gold += m.rewardGold;
       if (m.carryingGold) {
@@ -592,6 +675,9 @@ export function tickTd(state: TdState, dt: number): void {
       }
     }
 
+    // A launched attack is tied to this raider, but it does not pin them at the
+    // exit. If they reach safety first, the in-flight projectile is discarded on
+    // the next tick instead of becoming a free out-of-range rescue.
     if (!escaped) survivors.push(m);
   }
   state.monkeys = survivors;

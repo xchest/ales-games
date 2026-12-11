@@ -22,6 +22,10 @@ import {
   type TowerKind,
 } from '../src/games/township/minigames/TowerDefenseEngine.ts';
 
+function advance(state: ReturnType<typeof createTdState>, seconds: number): void {
+  for (let step = 0; step < Math.ceil(seconds / 0.05); step++) tickTd(state, 0.05);
+}
+
 test('Twenty-wave defense unlocks six towers and paid specializations', () => {
   const short = createTdState();
   const long = createTdState(LONG_DEFENSE_WAVES);
@@ -74,8 +78,9 @@ test('Ember damage expires cleanly and smoke uses its stated slow duration', () 
   const raider = { ...createRescueLesson().monkeys[0], x: 28, y: 18, hp: 1000, maxHp: 1000, speed: 0 };
   state.monkeys = [raider];
   tickTd(state, 1 / 60);
+  advance(state, 0.2);
   assert.equal(raider.burnTimer, 2.8);
-  assert.ok(Math.abs(raider.slowTimer - (1.35 - 1 / 60)) < 0.0001);
+  assert.equal(raider.slowTimer, 1.3);
   raider.x = 100;
   for (let frame = 0; frame < 60 * 3; frame++) tickTd(state, 1 / 60);
   assert.equal(raider.burnTimer, 0);
@@ -154,9 +159,15 @@ test('Long defense has twenty authored waves and waits for the player between th
   for (let frame = 0; frame < 60 * 90 && !state.awaitingNextWave; frame++) tickTd(state, 1 / 60);
   assert.equal(state.awaitingNextWave, true);
   assert.equal(state.wave, 1);
-  const frozen = JSON.stringify(state);
+  const stableState = () => JSON.stringify({
+    phase: state.phase, wave: state.wave, gold: state.gold, vaultBags: state.vaultBags,
+    towers: state.towers, monkeys: state.monkeys, spawnQueue: state.spawnQueue,
+    monkeysDefeated: state.monkeysDefeated, bagsSaved: state.bagsSaved,
+    awaitingNextWave: state.awaitingNextWave,
+  });
+  const frozen = stableState();
   for (let frame = 0; frame < 600; frame++) tickTd(state, 1 / 60);
-  assert.equal(JSON.stringify(state), frozen);
+  assert.equal(stableState(), frozen);
   assert.ok(upgradeTower(state, 0));
   assert.equal(startNextTdWave(state), true);
   assert.equal(state.wave, 2);
@@ -210,8 +221,62 @@ test('Long defense rewards rebuilding between waves, while three basic central t
 
   const neglected = run(false);
   assert.equal(neglected.phase, 'lost');
-  assert.equal(neglected.wave, 11);
+  assert.equal(neglected.wave, 12);
   assert.equal(neglected.vaultBags, 0);
+});
+
+test('Exact long E2E plans keep the classic win and the deliberately weak loss', () => {
+  type PlanAction = readonly ['build', number, TowerKind] | readonly ['upgrade', number];
+  const classicPlan = new Map<number, readonly PlanAction[]>([
+    [1, [['upgrade', 1]]],
+    [2, [['build', 4, 'cannon']]],
+    [3, [['build', 5, 'ice']]],
+    [4, [['build', 6, 'cannon'], ['build', 7, 'ice']]],
+    [5, [['build', 8, 'cannon']]],
+    [6, [['upgrade', 1], ['upgrade', 2], ['upgrade', 3]]],
+    [7, [['upgrade', 2]]],
+    [8, [['upgrade', 3], ['upgrade', 5]]],
+    [9, [['upgrade', 4]]], [10, [['upgrade', 4]]], [11, [['upgrade', 5]]],
+    [12, [['upgrade', 6], ['upgrade', 7]]], [13, [['upgrade', 7]]],
+    [14, [['upgrade', 6]]], [15, [['upgrade', 8]]], [16, [['upgrade', 8]]],
+  ]);
+
+  const run = (weak: boolean) => {
+    const state = createTdState(LONG_DEFENSE_WAVES);
+    for (const padId of [0, 1, 2]) assert.ok(placeTower(state, padId, 'sling'));
+    for (let frame = 0; state.phase === 'playing' && frame < 60 * 2000; frame++) {
+      tickTd(state, 1 / 60);
+      if (!state.awaitingNextWave) continue;
+      if (weak && state.wave === 2) {
+        assert.ok(placeTower(state, 7, 'cannon'));
+        assert.ok(upgradeTower(state, 0));
+      } else if (!weak) {
+        for (const action of classicPlan.get(state.wave) ?? []) {
+          const [verb, oneBasedPad, kind] = action;
+          assert.ok(verb === 'build'
+            ? placeTower(state, oneBasedPad - 1, kind)
+            : upgradeTower(state, oneBasedPad - 1));
+        }
+      }
+      assert.ok(startNextTdWave(state));
+    }
+    return state;
+  };
+
+  const classic = run(false);
+  assert.equal(classic.phase, 'won');
+  assert.equal(classic.wave, 20);
+  assert.equal(classic.vaultBags, 6);
+  assert.deepEqual(classic.towers.map(t => [t.padId + 1, t.kind, t.level]), [
+    [1, 'sling', 3], [2, 'sling', 3], [3, 'sling', 3], [4, 'cannon', 3],
+    [5, 'ice', 3], [6, 'cannon', 3], [7, 'ice', 3], [8, 'cannon', 3],
+  ]);
+
+  const weak = run(true);
+  assert.equal(weak.phase, 'lost');
+  assert.equal(weak.wave, 20);
+  assert.equal(weak.vaultBags, 0);
+  assert.equal(weak.lastEscapedCarrier?.kind, 'runner');
 });
 
 test('Four waves field all twelve raider appearances, including the final chief', () => {
@@ -237,10 +302,11 @@ test('Four waves field all twelve raider appearances, including the final chief'
 test('Hide shields absorb sling shots and the chief escapes a net sooner', () => {
   function hit(kind: MonkeyKind, weapon: TowerKind) {
     const state = createTdState();
-    const raider = { ...createRescueLesson().monkeys[0], kind, x: 28, y: 18, hp: 100, maxHp: 100 };
+    const raider = { ...createRescueLesson().monkeys[0], kind, x: 28, y: 18, hp: 100, maxHp: 100, speed: 0 };
     state.monkeys = [raider];
     placeTower(state, 0, weapon);
     tickTd(state, 1 / 60);
+    advance(state, 0.2);
     return raider;
   }
   assert.equal(hit('shield', 'sling').hp, 90);
@@ -280,11 +346,13 @@ test('A mark prioritizes the chosen carrier only within range and refreshes next
   state.monkeys = [decoy, carrier];
   assert.equal(markCarrier(state, carrier.id), true);
   tickTd(state, 1 / 60);
+  advance(state, 0.2);
   assert.ok(decoy.hp < decoy.maxHp);
   assert.equal(carrier.hp, carrier.maxHp);
   Object.assign(carrier, { x: 28, y: 18 });
   state.towers[0].cooldown = 0;
   tickTd(state, 1 / 60);
+  advance(state, 0.2);
   assert.ok(carrier.hp < carrier.maxHp);
   assert.equal(markCarrier(state, carrier.id), false);
   state.monkeys = [];
@@ -315,7 +383,98 @@ test('Equal-cost placements can lose, partially defend or save every bag over fo
   assert.equal(outcomes.size, 56);
   assert.equal(outcomes.get('1,2,3'), 6);
   assert.equal(outcomes.get('3,7,8'), 0);
-  assert.deepEqual(layoutsPerBagCount, [4, 7, 9, 13, 9, 10, 4]);
+  assert.deepEqual(layoutsPerBagCount, [4, 5, 12, 16, 9, 7, 3]);
+});
+
+test('Projectile events follow one moving target and snapshot the real impact', () => {
+  const state = createTdState();
+  state.spawnQueue = [];
+  state.towers = [{ padId: 0, kind: 'sling', level: 1, cooldown: 0 }];
+  const target = {
+    ...createRescueLesson().monkeys[0], id: 501, kind: 'chimp' as const,
+    appearance: 2, x: 28, y: 18, hp: 100, maxHp: 100, speed: 0,
+    carryingGold: true, segIdx: 2,
+  };
+  const neighbor = { ...target, id: 502, x: 29, carryingGold: false };
+  state.monkeys = [target, neighbor];
+
+  tickTd(state, 0.01);
+  assert.equal(target.hp, 100, 'damage waits for the visible flight');
+  assert.equal(state.projectiles.length, 1);
+  const shot = state.projectiles[0];
+  assert.deepEqual({ sourcePadId: shot.sourcePadId, sourceKind: shot.sourceKind, targetId: shot.targetId },
+    { sourcePadId: 0, sourceKind: 'sling', targetId: 501 });
+  assert.deepEqual([shot.launchTargetX, shot.launchTargetY], [28, 18]);
+  assert.equal(shot.phase, 'flying');
+  assert.deepEqual(shot.impactTargets, []);
+
+  target.x = 31;
+  target.y = 20;
+  advance(state, 0.2);
+  assert.equal(shot.phase, 'impact');
+  assert.deepEqual([shot.impactX, shot.impactY], [31, 20]);
+  assert.deepEqual(shot.impactTargets, [{
+    id: 501, kind: 'chimp', appearance: 2, x: 31, y: 20, carryingGold: true, segIdx: 2,
+    defeated: false,
+  }]);
+  assert.equal(target.hp, 84);
+  assert.equal(neighbor.hp, 100, 'a direct attack never transfers to a nearby raider');
+});
+
+test('Impact identity covers AoE, marked 2x damage and a target dying in flight', () => {
+  const group = createTdState();
+  group.spawnQueue = [];
+  group.towers = [{ padId: 2, kind: 'cannon', level: 1, cooldown: 0 }];
+  const primary = {
+    ...createRescueLesson().monkeys[0], id: 601, kind: 'chimp' as const,
+    appearance: 1, x: 68, y: 50, hp: 100, maxHp: 100, speed: 0,
+    carryingGold: false, segIdx: 3,
+  };
+  const splash = { ...primary, id: 602, kind: 'runner' as const, appearance: 3, x: 72 };
+  const outsider = { ...primary, id: 603, x: 90 };
+  group.monkeys = [primary, splash, outsider];
+  tickTd(group, 0.01);
+  advance(group, 0.2);
+  const rock = group.projectiles[0];
+  assert.deepEqual(rock.impactTargets.map(hit => hit.id), [601, 602]);
+  assert.equal(primary.hp, 66);
+  assert.equal(splash.hp, 66);
+  assert.equal(outsider.hp, 100);
+
+  const marked = createTdState(LONG_DEFENSE_WAVES);
+  marked.spawnQueue = [];
+  marked.towers = [{ padId: 0, kind: 'spear', level: 1, cooldown: 0, specialization: 'hunter-sight' }];
+  const carrier = { ...primary, id: 701, x: 28, y: 18, hp: 100, maxHp: 100, carryingGold: true };
+  marked.monkeys = [carrier];
+  marked.markedId = carrier.id;
+  tickTd(marked, 0.01);
+  marked.markedId = null;
+  advance(marked, 0.2);
+  assert.equal(marked.projectiles[0].primaryDamage, 76, '2x mark bonus is fixed when launched');
+  assert.equal(carrier.hp, 24);
+
+  const lethal = createTdState();
+  lethal.spawnQueue = [];
+  lethal.towers = [
+    { padId: 0, kind: 'sling', level: 1, cooldown: 0 },
+    { padId: 1, kind: 'sling', level: 1, cooldown: 0 },
+  ];
+  const doomed = { ...primary, id: 801, x: 44, y: 34, hp: 10, maxHp: 10 };
+  lethal.monkeys = [doomed];
+  tickTd(lethal, 0.01);
+  assert.equal(lethal.projectiles.length, 2);
+  const invalidAfterWave = { ...lethal.projectiles[1], id: 999, targetId: 999 };
+  advance(lethal, 0.2);
+  assert.equal(lethal.monkeys.length, 0);
+  assert.equal(lethal.projectiles.length, 1, 'a redundant in-flight attack stops when its target dies');
+  assert.equal(lethal.projectiles[0].phase, 'impact');
+  assert.equal(lethal.projectiles[0].impactTargets[0]?.id, doomed.id);
+  assert.equal(lethal.projectiles[0].impactTargets[0]?.defeated, true);
+  lethal.projectiles.push(invalidAfterWave);
+  lethal.awaitingNextWave = true;
+  tickTd(lethal, 0.05);
+  assert.ok(lethal.projectiles.every(event => event.id !== 999),
+    'a missing-target flight is removed even while the game waits between waves');
 });
 
 test('1. Tower placement deducts gold and blocks duplicate pad placement', () => {

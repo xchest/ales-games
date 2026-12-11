@@ -1,26 +1,39 @@
 import { lastBagCarrier, TD_PATH, towerRange, TOWER_DEFS, TOWER_PADS, type TdMonkey, type TdState } from './TowerDefenseEngine';
-import { RAIDER_ART, raiderSkin } from './treasuryRoster';
+import { defenseAssetUrl, RAIDER_ART, raiderSkin } from './treasuryRoster';
 import { paintedPose } from './treasuryMotion';
-import type { PlacedTower, TowerKind } from './TowerDefenseEngine';
+import { createCrewRenderer, crewMuzzle, crewPivot } from './treasuryCrew';
+import { drawContact, drawFlight } from './treasuryShots';
+import type { PlacedTower, TdPoint, TdProjectile, TowerKind } from './TowerDefenseEngine';
 
 const SPRITES = [
-  ...Object.values(TOWER_DEFS).map(t => t.icon),
+  TOWER_DEFS.drum.icon,
   ...Object.values(RAIDER_ART).flatMap(role => [...role.skins]),
   'clan-cache', 'hide-sack', 'fieldstones',
 ];
 const TAU = Math.PI * 2;
-const CAMP_SIZE = 14.3;
+const CAMP_SIZE = 12.3;
+const campFeetY = (pad: TdPoint) => Math.max(pad.y + 1.6, CAMP_SIZE + .7);
 
 export const LAST_BAG_MARKER_OFFSET = 8.7;
 
 // Separate overlapping silhouettes without changing movement or tower range.
-export function raiderFootY(m: TdMonkey, lesson: boolean) {
+export function raiderFootY(m: Pick<TdMonkey, 'id' | 'y'>, lesson: boolean) {
   return m.y + (lesson ? 0 : (m.id % 3 - 1) * 1.15);
+}
+
+type RaiderPosition = Pick<TdMonkey, 'id' | 'kind' | 'x' | 'y'>;
+function chest(m: RaiderPosition, lesson: boolean): TdPoint {
+  return { x: m.x, y: raiderFootY(m, lesson) + 2.4 - RAIDER_ART[m.kind].size * .5 };
+}
+
+function facingLeft(m: Pick<TdMonkey, 'x' | 'segIdx' | 'carryingGold'>) {
+  const goal = TD_PATH[m.segIdx];
+  return goal && (goal.x === m.x ? m.carryingGold : goal.x < m.x);
 }
 
 function loadImage(name: string): HTMLImageElement {
   const img = new Image();
-  img.src = `./defense/${name}.webp`;
+  img.src = defenseAssetUrl(name);
   return img;
 }
 
@@ -50,7 +63,9 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
   const backdrop = document.createElement('canvas');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const attackTimes = new WeakMap<PlacedTower, number>();
-  const seenShots = new WeakSet<TdState['projectiles'][number]>();
+  const facing = new WeakMap<PlacedTower, number>();
+  const launches = new WeakMap<TdProjectile, TdPoint>();
+  const crews = createCrewRenderer();
   let backgroundReady = false;
 
   function sprite(name: string, x: number, feetY: number, size: number, flip = false, motion?: number, crew?: TowerKind) {
@@ -93,16 +108,25 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
 
   return (state: TdState, selected: number | null, time: number) => {
     const animate = !reducedMotion.matches;
+    const raiders = new Map(state.monkeys.map(m => [m.id, m]));
     for (const shot of state.projectiles) {
-      if (seenShots.has(shot)) continue;
-      seenShots.add(shot);
-      for (const tower of state.towers) {
-        const pad = TOWER_PADS[tower.padId];
-        const distance = Math.hypot(pad.x - shot.fromX, pad.y - shot.fromY);
-        if (distance === 0 || (tower.kind === 'drum' && distance <= towerRange(tower))) {
-          // A fast volley should still let the drummer finish a beat.
-          if (tower.kind !== 'drum' || time - (attackTimes.get(tower) ?? -Infinity) >= .36) attackTimes.set(tower, time);
-        }
+      if (shot.sourceKind === 'drum' || shot.phase !== 'flying') continue;
+      const target = raiders.get(shot.targetId);
+      const tower = state.towers.find(t => t.padId === shot.sourcePadId);
+      if (!target || !tower) continue;
+      const pad = TOWER_PADS[tower.padId], feet = campFeetY(pad);
+      const pivot = crewPivot(shot.sourceKind, pad.x, feet, CAMP_SIZE);
+      const aim = chest(target, state.rescueLesson);
+      facing.set(tower, Math.atan2(aim.y - pivot.y, aim.x - pivot.x));
+      if (launches.has(shot)) continue;
+      const firstAim = chest({ ...target, x: shot.launchTargetX, y: shot.launchTargetY }, state.rescueLesson);
+      const angle = Math.atan2(firstAim.y - pivot.y, firstAim.x - pivot.x);
+      launches.set(shot, crewMuzzle(shot.sourceKind, pad.x, feet, CAMP_SIZE, angle));
+      attackTimes.set(tower, time);
+      for (const drum of state.towers) {
+        if (drum.kind !== 'drum' || time - (attackTimes.get(drum) ?? -Infinity) < .36) continue;
+        const origin = TOWER_PADS[drum.padId];
+        if (Math.hypot(pad.x - origin.x, pad.y - origin.y) <= towerRange(drum)) attackTimes.set(drum, time);
       }
     }
     ctx.setTransform(canvas.width / 100, 0, 0, canvas.height / 100, 0, 0);
@@ -152,8 +176,14 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
         const beat = (time - (attackTimes.get(tower) ?? -Infinity)) / .38;
         const stroke = animate && beat >= 0 && beat < 1 ? Math.sin(beat * TAU) * (1 - beat) * 1.6 : 0;
         // The northern pad sits close to the map edge. Keep its operator in view.
-        const campFeet = Math.max(pad.y + 1.6, CAMP_SIZE + .7);
-        sprite(TOWER_DEFS[tower.kind].icon, pad.x, campFeet, CAMP_SIZE, false, stroke, tower.kind);
+        const campFeet = campFeetY(pad);
+        if (tower.kind === 'drum') {
+          sprite(TOWER_DEFS.drum.icon, pad.x, campFeet, CAMP_SIZE, false, stroke, tower.kind);
+        } else {
+          const angle = facing.get(tower) ?? -.25;
+          crews.drawBase(ctx, tower.kind, pad.x, campFeet, CAMP_SIZE);
+          crews.draw(ctx, tower.kind, pad.x, campFeet, CAMP_SIZE, angle, stroke);
+        }
         if (animate && tower.kind === 'drum' && beat > 0 && beat < 1) {
           ctx.beginPath();
           ctx.ellipse(pad.x, campFeet - 3.6, 2.4 + 3 * beat, 1 + 1.2 * beat, 0, 0, TAU);
@@ -171,8 +201,7 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
     for (const m of formation) {
       ctx.save();
       ctx.translate(0, raiderFootY(m, state.rescueLesson) - m.y);
-      const goal = TD_PATH[m.segIdx];
-      const facesLeft = goal && (goal.x === m.x ? m.carryingGold : goal.x < m.x);
+      const facesLeft = facingLeft(m);
       const marked = state.markedId === m.id;
       const color = marked ? '#ff9468' : '#ffdf77';
       if (m.carryingGold) {
@@ -185,7 +214,7 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
           ctx.stroke();
         }
       }
-      ellipse(ctx, m.x + .4, m.y + 2.2, 2.8, .82, '#34271c70');
+      ellipse(ctx, m.x + .3, m.y + 2.2, RAIDER_ART[m.kind].size * .28, .62, '#34271c65');
       const moving = !(state.rescueLesson && m.carryingGold && !state.markUsed && m.x <= 77);
       const step = time * (m.kind === 'runner' || m.kind === 'swarm' ? 13 : 9) + m.id * 2.4;
       const walking = animate && moving;
@@ -215,35 +244,25 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
     }
 
     for (const shot of state.projectiles) {
-      const progress = 1 - Math.min(1, shot.ttl / .18);
-      const fromY = shot.fromY - 5;
-      const x = shot.fromX + (shot.toX - shot.fromX) * progress;
-      const y = fromY + (shot.toY - fromY) * progress - Math.sin(Math.PI * progress) * 2.5;
-      const tail = Math.max(0, progress - .16);
-      ctx.beginPath();
-      ctx.moveTo(shot.fromX + (shot.toX - shot.fromX) * tail, fromY + (shot.toY - fromY) * tail - Math.sin(Math.PI * tail) * 2.5);
-      ctx.lineTo(x, y);
-      ctx.strokeStyle = shot.kind === 'ember' ? '#ee7737' : shot.kind === 'ice' ? '#9ed3c6' : '#ffe4a8';
-      ctx.lineWidth = .45;
-      ctx.stroke();
-      if (shot.kind === 'spear') {
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(Math.atan2(shot.toY - fromY, shot.toX - shot.fromX));
-        ctx.fillStyle = '#5d3823';
-        ctx.fillRect(-3.2, -.22, 3.2, .44);
-        ctx.beginPath();
-        ctx.moveTo(.9, 0);
-        ctx.lineTo(-.65, -.55);
-        ctx.lineTo(-.65, .55);
-        ctx.fillStyle = '#f2e5bf';
-        ctx.fill();
-        ctx.restore();
-      } else if (shot.kind === 'ember') {
-        ellipse(ctx, x, y, 1, .9, '#bd441c');
-        ellipse(ctx, x, y - .12, .58, .54, '#ffd272');
-      } else {
-        ellipse(ctx, x, y, shot.kind === 'cannon' ? 1 : .45, shot.kind === 'cannon' ? .85 : .45, shot.kind === 'ice' ? '#c1aa75' : '#604935');
+      const kind = shot.sourceKind;
+      if (kind === 'drum') continue;
+      if (shot.phase === 'flying') {
+        const from = launches.get(shot);
+        const target = raiders.get(shot.targetId);
+        if (from && target) drawFlight(ctx, kind, from, chest(target, state.rescueLesson), Math.min(1, shot.elapsed / shot.flightTime));
+        continue;
+      }
+      const life = Math.max(0, 1 - shot.impactAge / shot.impactDuration);
+      for (const hit of shot.impactTargets) {
+        const survivor = raiders.get(hit.id);
+        if (!survivor && !hit.defeated) continue;
+        if (hit.defeated) {
+          ctx.save();
+          ctx.globalAlpha = life;
+          sprite(raiderSkin(hit), hit.x, raiderFootY(hit, state.rescueLesson) + 2.4, RAIDER_ART[hit.kind].size, facingLeft(hit));
+          ctx.restore();
+        }
+        drawContact(ctx, kind, chest(survivor ?? hit, state.rescueLesson), life, hit.id === shot.targetId, !animate);
       }
     }
     for (const pop of state.popups) {

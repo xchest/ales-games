@@ -1,6 +1,6 @@
 import './treasury.css';
 import { createTreasuryBattlefield, LAST_BAG_MARKER_OFFSET, raiderFootY } from './TreasuryBattlefield';
-import { RAIDER_ART, raiderSkin } from './treasuryRoster';
+import { defenseAssetUrl, RAIDER_ART, raiderSkin } from './treasuryRoster';
 import { audio } from '../../../shared/audio';
 import { coinsInBags } from '../state/expeditions';
 import {
@@ -34,7 +34,8 @@ const TOWER_EFFECT: Record<TowerKind, string> = {
 };
 
 function defenseIcon(asset: string): string {
-  return `<img class="td-raid-icon" src="./${asset === 'coin' ? 'minigames' : 'defense'}/${asset}.webp" alt="">`;
+  const url = asset === 'coin' ? './minigames/coin.webp' : defenseAssetUrl(asset);
+  return `<img class="td-raid-icon" src="${url}" alt="">`;
 }
 
 export interface TowerDefenseOptions {
@@ -65,6 +66,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
   let lastTs = performance.now();
   let accumulated = 0;
   let awarded = false;
+  let resultWaitingForImpact = false;
   let destroyed = false;
   container.classList.remove('hidden');
   container.innerHTML = `
@@ -264,8 +266,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     `;
     overlayEl.querySelector('.m3-result-pts')!.textContent = summary;
     layoutEl.inert = true;
-    overlayEl.classList.remove('hidden');
-    overlayEl.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    resultWaitingForImpact = true;
     overlayEl.querySelector('#td-replay')?.addEventListener('click', () => {
       practiceStates = freshPracticeStates();
       state = newDefense();
@@ -463,7 +464,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     lastTs = ts;
     const prevGold = state.gold;
     const prevPhase = state.phase;
-    if (started && state.phase === 'playing' && !state.awaitingNextWave) {
+    if (started && ((state.phase === 'playing' && !state.awaitingNextWave) || state.projectiles.length > 0)) {
       const step = 1 / 60;
       accumulated += dt * speedMult;
       while (accumulated >= step) {
@@ -478,6 +479,11 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     if (state.gold !== prevGold) renderBar();
     draw();
     if (state.phase !== prevPhase) renderOverlay();
+    if (resultWaitingForImpact && !state.projectiles.some(shot => shot.phase === 'impact')) {
+      resultWaitingForImpact = false;
+      overlayEl.classList.remove('hidden');
+      overlayEl.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    }
     updateHint();
     rafId = requestAnimationFrame(loop);
   };
