@@ -3629,6 +3629,12 @@ body,
   text-align: center;
 }
 .td-raid-controls button { width: min(100%, 300px); min-height: 44px; }
+.td-raid .td-bar:empty { display: none; }
+@media (max-width: 660px) and (orientation: portrait) {
+  .td-raid .td-hud { margin-top: auto; }
+  .td-raid .td-canvas-wrap { flex: 0 1 calc(100vw - 20px); }
+  .td-raid .td-raid-controls { margin-bottom: auto; }
+}
 .shelf-item strong { color: #ffda84; font-size: 14px; }
 
 @media (max-width: 660px) {

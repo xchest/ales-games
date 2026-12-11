@@ -24,8 +24,8 @@ export const TOWER_DEFS: Record<TowerKind, TowerDef> = {
     name: 'Prak',
     icon: '🏹',
     cost: 25,
-    range: 26,
-    fireRate: 0.55,
+    range: 23,
+    fireRate: 0.7,
     damage: 16,
     slowSec: 0,
     aoeRadius: 0,
@@ -128,13 +128,29 @@ export interface TdState {
   nextId: number;
   monkeysDefeated: number;
   bagsSaved: number;
+  markedId: number | null;
+  markUsed: boolean;
+  rescueLesson: boolean;
 }
 
-function buildWaveQueue(wave: number): MonkeyKind[] {
-  if (wave === 1) return ['chimp', 'chimp', 'chimp', 'runner', 'chimp'];
-  if (wave === 2) return ['chimp', 'runner', 'chimp', 'runner', 'chimp', 'gorilla'];
-  if (wave === 3) return ['runner', 'chimp', 'gorilla', 'runner', 'chimp', 'gorilla', 'runner'];
-  return ['gorilla', 'runner', 'chimp', 'gorilla', 'runner', 'gorilla', 'runner', 'gorilla'];
+const WAVES: { hint: string; spacing: number; enemies: MonkeyKind[] }[] = [
+  { hint: 'Blíží se první hlídka. Vrhači střílejí rychle.', spacing: 0.95,
+    enemies: ['chimp', 'chimp', 'chimp', 'runner', 'chimp'] },
+  { hint: 'Přichází silný lupič. V zatáčce ho věže zasáhnou víckrát.', spacing: 0.95,
+    enemies: ['chimp', 'runner', 'chimp', 'runner', 'chimp', 'gorilla'] },
+  { hint: 'Blíží se houf. Vrhač kamenů zasáhne celou skupinu.', spacing: 0.35,
+    enemies: ['chimp', 'chimp', 'chimp', 'chimp', 'chimp', 'chimp', 'chimp', 'chimp', 'gorilla'] },
+  { hint: 'Poslední vlna! Rychlí nosiči běží ve skupinách za sebou. Pokryj i cestu zpět.', spacing: 0.47,
+    enemies: [
+      'runner', 'runner', 'runner', 'gorilla',
+      'runner', 'runner', 'runner', 'gorilla',
+      'runner', 'runner', 'runner', 'gorilla',
+      'runner', 'runner', 'gorilla', 'runner', 'runner', 'gorilla', 'runner', 'runner',
+    ] },
+];
+
+export function tdWave(wave: number) {
+  return WAVES[Math.min(wave, WAVES.length) - 1];
 }
 
 export function createTdState(maxWaves = 4): TdState {
@@ -149,13 +165,35 @@ export function createTdState(maxWaves = 4): TdState {
     monkeys: [],
     projectiles: [],
     popups: [],
-    spawnQueue: buildWaveQueue(1),
+    spawnQueue: [...tdWave(1).enemies],
     spawnTimer: 0.6,
     wavePause: 0,
     nextId: 1,
     monkeysDefeated: 0,
     bagsSaved: 0,
+    markedId: null,
+    markUsed: false,
+    rescueLesson: false,
   };
+}
+
+// A short, separate encounter uses the same theft, targeting and return as a raid.
+export function createRescueLesson(): TdState {
+  const state = createTdState(1);
+  state.rescueLesson = true;
+  state.spawnQueue = [];
+  state.towers.push({ padId: 2, kind: 'sling', level: 1, cooldown: 0 });
+  spawnMonkey(state, 'chimp');
+  Object.assign(state.monkeys[0], { x: 70, y: 82, segIdx: TD_PATH.length - 1, hp: 32, maxHp: 32, speed: 12, rewardGold: 0 });
+  return state;
+}
+
+export function markCarrier(state: TdState, id: number): boolean {
+  if (state.phase !== 'playing' || state.markUsed ||
+      !state.monkeys.some(m => m.id === id && m.carryingGold && m.hp > 0)) return false;
+  state.markedId = id;
+  state.markUsed = true;
+  return true;
 }
 
 export function placeTower(state: TdState, padId: number, kind: TowerKind): boolean {
@@ -184,11 +222,11 @@ function spawnMonkey(state: TdState, kind: MonkeyKind): void {
   const start = TD_PATH[0];
   const cfg =
     kind === 'runner'
-      ? { hp: 34, speed: 24, reward: 10 }
+      ? { hp: state.wave >= 3 ? 38 : 34, speed: state.wave >= 3 ? 30 : 24, reward: 10 }
       : kind === 'gorilla'
       ? { hp: 110, speed: 12, reward: 22 }
       : { hp: 48, speed: 16, reward: 12 };
-  const waveMult = 1 + (state.wave - 1) * 0.22;
+  const waveMult = 1 + (state.wave - 1) * 0.22 + Math.max(0, state.wave - 2) * 0.10;
   const hp = Math.round(cfg.hp * waveMult);
   state.monkeys.push({
     id: state.nextId++,
@@ -228,7 +266,9 @@ export function tickTd(state: TdState, dt: number): void {
     state.wavePause -= clampedDt;
     if (state.wavePause <= 0) {
       state.wave++;
-      state.spawnQueue = buildWaveQueue(state.wave);
+      state.spawnQueue = [...tdWave(state.wave).enemies];
+      state.markedId = null;
+      state.markUsed = false;
       state.spawnTimer = 0.4;
     }
   } else if (state.spawnQueue.length > 0) {
@@ -236,32 +276,36 @@ export function tickTd(state: TdState, dt: number): void {
     if (state.spawnTimer <= 0) {
       const next = state.spawnQueue.shift()!;
       spawnMonkey(state, next);
-      state.spawnTimer = 0.95;
+      state.spawnTimer = tdWave(state.wave).spacing;
     }
   }
 
+  const marked = state.monkeys.find(m => m.id === state.markedId);
   for (const t of state.towers) {
+    if (state.rescueLesson && !state.markUsed) continue;
     const pad = TOWER_PADS[t.padId];
     const def = TOWER_DEFS[t.kind];
     t.cooldown -= clampedDt;
     if (t.cooldown > 0) continue;
 
     const range = def.range + (t.level - 1) * 3;
-    const target = state.monkeys.find((m) => Math.hypot(m.x - pad.x, m.y - pad.y) <= range && m.hp > 0);
+    const inRange = (m: TdMonkey) => m.hp > 0 && Math.hypot(m.x - pad.x, m.y - pad.y) <= range;
+    const target = marked && inRange(marked) ? marked : state.monkeys.find(inRange);
     if (!target) continue;
 
     t.cooldown = def.fireRate / (1 + (t.level - 1) * 0.18);
     const dmg = Math.round(def.damage * (1 + (t.level - 1) * 0.45));
+    const aimedDamage = target === marked ? Math.round(dmg * 1.5) : dmg;
     state.projectiles.push({ fromX: pad.x, fromY: pad.y, toX: target.x, toY: target.y, kind: t.kind, ttl: 0.18 });
 
     if (def.aoeRadius > 0) {
       for (const m of state.monkeys) {
         if (Math.hypot(m.x - target.x, m.y - target.y) <= def.aoeRadius) {
-          damageMonkey(m, dmg, def.slowSec);
+          damageMonkey(m, m === target ? aimedDamage : dmg, def.slowSec);
         }
       }
     } else {
-      damageMonkey(target, dmg, def.slowSec);
+      damageMonkey(target, aimedDamage, def.slowSec);
     }
   }
 
@@ -273,16 +317,18 @@ export function tickTd(state: TdState, dt: number): void {
       if (m.carryingGold) {
         state.vaultBags = Math.min(state.maxVaultBags, state.vaultBags + 1);
         state.bagsSaved++;
-        state.popups.push({ x: m.x, y: m.y, text: `+💰 +${m.rewardGold}🪙`, ttl: 0.9 });
+        state.popups.push({ x: m.x, y: m.y, text: m.rewardGold ? `Vak zpět · +${m.rewardGold}` : 'Vak zpět!', ttl: 1.4 });
       } else {
-        state.popups.push({ x: m.x, y: m.y, text: `+${m.rewardGold}🪙`, ttl: 0.7 });
+        state.popups.push({ x: m.x, y: m.y, text: `+${m.rewardGold}`, ttl: 1.1 });
       }
       continue;
     }
 
     if (m.slowTimer > 0) m.slowTimer = Math.max(0, m.slowTimer - clampedDt);
     const curSpeed = m.slowTimer > 0 ? m.speed * 0.5 : m.speed;
-    let remaining = curSpeed * clampedDt;
+    // Let a first-time player take as long as needed to aim at the retreating carrier.
+    const waitingForMark = state.rescueLesson && !state.markUsed && m.carryingGold && m.x <= 77;
+    let remaining = waitingForMark ? 0 : curSpeed * clampedDt;
     let escaped = false;
 
     while (remaining > 0) {
@@ -301,7 +347,7 @@ export function tickTd(state: TdState, dt: number): void {
               state.vaultBags--;
               m.carryingGold = true;
               m.segIdx = TD_PATH.length - 2;
-              state.popups.push({ x: m.x, y: m.y - 4, text: '🐒 Ukradla 💰!', ttl: 0.9 });
+              state.popups.push({ x: m.x - 8, y: m.y - 4, text: 'Lupič sebral vak!', ttl: 1.4 });
             } else {
               escaped = true;
               break;

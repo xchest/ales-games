@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BUILDINGS } from '../src/games/township/data/catalog.ts';
 import {
-  CONTRACTS, contractCapacity, dispatchContract, finishContract, getRaidNotice, loseRaid, repelRaid, tickBandits,
+  CONTRACTS, claimDefensePracticeReward, contractCapacity, dispatchContract, finishContract, getRaidNotice, loseRaid, repelRaid, tickBandits,
 } from '../src/games/township/state/expeditions.ts';
 import { ERAS } from '../src/games/township/data/eras.ts';
 import { resolveBuildingSpriteKey } from '../src/games/township/data/spriteManifest.ts';
@@ -445,4 +445,27 @@ test('A failed defense settles the active raid once, even before the deadline', 
   assert.equal(loseRaid(town, due, due - 20_000), undefined);
   assert.equal(tickBandits(town, due), false);
   assert.deepEqual(town.bandits!.lastOutcome, { kind: 'theft', coins: 18 });
+});
+
+test('A raid settles the displayed stake in proportion to bags, including uneven shares and retry', () => {
+  const town = createInitialTownshipState(0);
+  town.bandits = { dueAt: 100_000, pressure: 2 };
+  const balance = town.coins;
+  const result = { atRisk: 19, bags: 4, total: 6 };
+  assert.equal(repelRaid(town, 100_000, 99_000, result), 12);
+  assert.equal(town.coins, balance - 7);
+  assert.deepEqual(town.bandits.lastOutcome, { kind: 'defense', coins: 12, lostCoins: 7 });
+  assert.equal(repelRaid(town, 100_000, 99_000, result), undefined);
+  assert.equal(town.coins, balance - 7);
+});
+
+test('The first successful practice pays once, including legacy saves and reload', () => {
+  const town = createInitialTownshipState(0);
+  const reward = { coins: 120, challengePoints: 2 };
+  const balance = town.coins;
+  assert.equal(claimDefensePracticeReward(town, reward), true);
+  const loaded = JSON.parse(JSON.stringify(town));
+  assert.equal(claimDefensePracticeReward(loaded, reward), false);
+  assert.equal(loaded.coins, balance + 120);
+  assert.equal(loaded.challengePoints, town.challengePoints);
 });

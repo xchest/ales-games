@@ -2,11 +2,81 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeTdRewards,
+  createRescueLesson,
   createTdState,
+  markCarrier,
   placeTower,
+  TOWER_PADS,
   tickTd,
   upgradeTower,
 } from '../src/games/township/minigames/TowerDefenseEngine.ts';
+
+test('The opening thief steals a real bag, waits for input and returns it only after the guard shoots', () => {
+  const state = createRescueLesson();
+  const thief = state.monkeys[0];
+  assert.equal(markCarrier(state, thief.id), false);
+  for (let i = 0; i < 1800; i++) tickTd(state, 1 / 60);
+  assert.equal(state.vaultBags, 5);
+  assert.equal(state.bagsSaved, 0);
+  assert.equal(thief.hp, thief.maxHp);
+  assert.equal(markCarrier(state, 1000), false);
+  assert.equal(markCarrier(state, thief.id), true);
+  assert.equal(markCarrier(state, thief.id), false);
+  assert.equal(state.vaultBags, 5);
+  tickTd(state, 1 / 60);
+  assert.equal(state.projectiles.length, 1);
+  for (let i = 0; i < 120; i++) tickTd(state, 1 / 60);
+  assert.equal(state.phase, 'won');
+  assert.equal(state.vaultBags, 6);
+  assert.equal(state.bagsSaved, 1);
+});
+
+test('A mark prioritizes the chosen carrier only within range and refreshes next wave', () => {
+  const state = createTdState(2);
+  state.spawnQueue = [];
+  placeTower(state, 0, 'sling');
+  const decoy = { ...createRescueLesson().monkeys[0], id: 21, x: 28, y: 18, segIdx: 1 };
+  const carrier = { ...decoy, id: 22, x: 88, y: 82, carryingGold: true, segIdx: 4 };
+  state.monkeys = [decoy, carrier];
+  assert.equal(markCarrier(state, carrier.id), true);
+  tickTd(state, 1 / 60);
+  assert.ok(decoy.hp < decoy.maxHp);
+  assert.equal(carrier.hp, carrier.maxHp);
+  Object.assign(carrier, { x: 28, y: 18 });
+  state.towers[0].cooldown = 0;
+  tickTd(state, 1 / 60);
+  assert.ok(carrier.hp < carrier.maxHp);
+  assert.equal(markCarrier(state, carrier.id), false);
+  state.monkeys = [];
+  for (let i = 0; i < 200; i++) tickTd(state, 1 / 60);
+  assert.equal(state.wave, 2);
+  assert.equal(state.markUsed, false);
+  assert.equal(state.markedId, null);
+});
+
+test('Equal-cost placements can lose, partially defend or save every bag over four waves', () => {
+  const outcomes = new Map<string, number>();
+  const layoutsPerBagCount = Array(7).fill(0);
+  for (const a of TOWER_PADS) {
+    for (const b of TOWER_PADS.slice(a.id + 1)) {
+      for (const c of TOWER_PADS.slice(b.id + 1)) {
+        const state = createTdState();
+        const pads = [a.id, b.id, c.id];
+        for (const id of pads) assert.ok(placeTower(state, id, 'sling'));
+        for (let frame = 0; state.phase === 'playing' && frame < 60 * 300; frame++) {
+          tickTd(state, 1 / 60);
+        }
+        assert.equal(state.phase, state.vaultBags === 0 ? 'lost' : 'won');
+        outcomes.set(pads.map(id => id + 1).join(','), state.vaultBags);
+        layoutsPerBagCount[state.vaultBags]++;
+      }
+    }
+  }
+  assert.equal(outcomes.size, 56);
+  assert.equal(outcomes.get('1,2,3'), 6);
+  assert.equal(outcomes.get('3,7,8'), 0);
+  assert.deepEqual(layoutsPerBagCount, [4, 7, 9, 13, 9, 10, 4]);
+});
 
 test('1. Tower placement deducts gold and blocks duplicate pad placement', () => {
   const s = createTdState();

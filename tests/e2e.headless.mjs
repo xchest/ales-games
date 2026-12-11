@@ -1,43 +1,18 @@
 import { chromium } from 'playwright-core';
-import { execSync, spawn } from 'node:child_process';
+import { preview } from 'vite';
+import { playDefenseLesson } from './defenseLesson.e2e.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
-const PORT = 4173;
-const BASE_URL = `http://127.0.0.1:${PORT}/`;
 const ARTIFACT_DIR = path.resolve('tests/e2e-artifacts');
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
-function startPreviewServer() {
-  const isWin = process.platform === 'win32';
-  const proc = spawn(isWin ? 'npx.cmd' : 'npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    shell: isWin,
-  });
-  proc.stderr.on('data', (d) => process.stderr.write(d));
-  return proc;
-}
-
-async function waitForServer(url, timeoutMs = 15000) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return;
-    } catch {
-      // retry
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`Preview server did not start at ${url}`);
-}
-
 async function run() {
-  const server = startPreviewServer();
+  const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+  const BASE_URL = server.resolvedUrls.local[0];
   let browser;
   try {
-    await waitForServer(BASE_URL);
     browser = await chromium.launch({ channel: 'chrome', headless: true });
 
     const errors = [];
@@ -116,7 +91,7 @@ async function run() {
 
     // 4. Tower Defense (#defense) on Desktop (1280x800) & Mobile (390x844)
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${BASE_URL}?td=1#defense`, { waitUntil: 'networkidle' });
+    await playDefenseLesson(page, BASE_URL);
     await page.locator('#td-gold').waitFor({ timeout: 5000 });
     await page.waitForTimeout(200);
     const goldBefore = await page.locator('#td-gold').textContent();
@@ -148,15 +123,7 @@ async function run() {
     console.log('E2E_HEADLESS_PASS: splash + match3 (375x667, 390x844) + first expedition padlock + tower-defense (1280x800, 390x844), 0 errors');
   } finally {
     if (browser) await browser.close();
-    if (process.platform === 'win32' && server.pid) {
-      try {
-        execSync(`taskkill /pid ${server.pid} /T /F`, { stdio: 'ignore' });
-      } catch {
-        // ignore
-      }
-    } else {
-      server.kill();
-    }
+    await new Promise(resolve => server.httpServer.close(resolve));
   }
 }
 

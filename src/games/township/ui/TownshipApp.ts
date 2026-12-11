@@ -100,7 +100,7 @@ import {
   upgradeFactory,
 } from '../state/engine';
 import {
-  CONTRACTS, contractCapacity, dispatchContract, finishContract, getRaidNotice, loseRaid, repelRaid, tickBandits,
+  CONTRACTS, claimDefensePracticeReward, contractCapacity, dispatchContract, finishContract, getRaidNotice, loseRaid, repelRaid, tickBandits,
 } from '../state/expeditions';
 import type { ActionResult, PlacedBuilding, TownshipState } from '../state/types';
 
@@ -392,6 +392,9 @@ export class TownshipApp {
     }, 1000);
 
     const loop = () => {
+      this.rafId = requestAnimationFrame(loop);
+      // The defense board covers the town. Its independent economy timer keeps running.
+      if (this.modal.type === 'defense') return;
       this.renderer.render(
         this.state,
         {
@@ -403,7 +406,6 @@ export class TownshipApp {
         },
         Date.now()
       );
-      this.rafId = requestAnimationFrame(loop);
     };
     this.rafId = requestAnimationFrame(loop);
   }
@@ -777,7 +779,7 @@ export class TownshipApp {
     raidButton.hidden = !raid;
     raidButton.classList.toggle('raid-warning', raid?.warning ?? false);
     if (raid) {
-      raidButton.innerHTML = `<span>${raid.warning ? 'Blíží se zloději' : 'Výpravy a obrana'}</span><strong>${this.raidCountdown(raid.dueAt)}</strong>`;
+      raidButton.innerHTML = `<span>${raid.warning ? `Nájezd · ohroženo ${raid.loss} mincí` : 'Výpravy a obrana'}</span><strong>${this.raidCountdown(raid.dueAt)}</strong>`;
     }
     const raidPanel = this.modalEl.querySelector<HTMLElement>('#contract-raid');
     if (this.modal.type === 'contracts' && raidPanel && raid) {
@@ -922,7 +924,7 @@ export class TownshipApp {
     const raid = getRaidNotice(this.state, Date.now());
     const last = raid?.lastOutcome;
     const outcome = last?.kind === 'theft' ? `Poslední nájezd · ztráta ${last.coins} mincí`
-      : last?.kind === 'defense' ? `Poslední nájezd odražen · uchráněno ${last.coins} mincí`
+      : last?.kind === 'defense' ? `Poslední obrana · uchráněno ${last.coins} mincí${last.lostCoins ? `, ztráta ${last.lostCoins}` : ''}`
       : last?.kind === 'hideout' ? 'Zloději byli rozehnáni ve skrýši' : '';
     const contract = this.selectedContract;
     const training = expeditionTraining(power);
@@ -951,7 +953,7 @@ export class TownshipApp {
             <strong id="contract-clock">${this.raidCountdown(raid.dueAt)}</strong>
             <span>${raid.warning ? `V ohrožení ${raid.loss} mincí` : `Tlak zlodějů ${raid.pressure}/3`}</span>
           </div>
-          ${raid.warning ? '<button id="contract-defend">Bránit pokladnici</button>' : ''}
+          ${raid.warning ? '<button id="contract-defend">Bránit pokladnici</button>' : '<p>Obranu zahájíš během posledních 90 sekund před nájezdem.</p>'}
           ${outcome ? `<p>${outcome}</p>` : ''}`
           : '<p>Nájezdy začnou po postavení palisády.</p>'}
         </section>
@@ -1168,29 +1170,36 @@ export class TownshipApp {
     } else if (this.modal.type === 'defense') {
       const raid = this.modal.raid;
       this.disposeMinigame = openTowerDefenseModal(this.modalEl, {
+        showLesson: !this.state.defenseLessonComplete,
+        practiceRewardClaimed: !!this.state.defensePracticeRewardClaimed,
+        onLessonComplete: () => {
+          this.state.defenseLessonComplete = true;
+          this.saveState();
+        },
         raid: raid ? { loss: raid.loss, pressure: raid.pressure } : undefined,
         onLoss: () => {
           this.heldRaid = undefined;
-          const stolen = raid ? loseRaid(this.state, raid.dueAt, Date.now()) : undefined;
+          const stolen = raid ? loseRaid(this.state, raid.dueAt, Date.now(), raid.loss) : undefined;
           if (stolen !== undefined) this.saveState();
           this.renderHud();
           return stolen === undefined ? undefined : `Zloději odnesli ${stolen} mincí z osady.`;
         },
-        onWin: (rewards) => {
+        onWin: (rewards, bags, total) => {
           if (raid) {
-            const saved = repelRaid(this.state, raid.dueAt, Date.now());
+            const saved = repelRaid(this.state, raid.dueAt, Date.now(), { atRisk: raid.loss, bags, total });
             this.heldRaid = undefined;
             this.saveState();
             this.renderHud();
             audio.playLevelUp();
-            return saved === undefined ? 'Nájezd už byl vyřešen.' : `Uchráněno ${saved} mincí v městské pokladnici.`;
+            const lost = this.state.bandits?.lastOutcome?.lostCoins ?? 0;
+            return saved === undefined ? 'Nájezd už byl vyřešen.' : `Vaky ${bags}/${total} · uchráněno ${saved} mincí · ztráta ${lost}.`;
           }
-          this.state.coins += rewards.coins;
-          this.state.challengePoints = Math.round(((this.state.challengePoints ?? 0) + rewards.challengePoints) * 100) / 100;
+          if (!claimDefensePracticeReward(this.state, rewards)) return `Vaky ${bags}/${total}. Odměnu za první úspěšný nácvik už máš.`;
           this.saveState();
           this.renderHud();
           this.showToast(`🛡️ Pokladnice ubráněna! +${rewards.coins} 🪙 • +${rewards.challengePoints} 🏅`);
           audio.playLevelUp();
+          return `Vaky ${bags}/${total} · první výhra: +${rewards.coins} mincí a +${rewards.challengePoints} b.`;
         },
         onClose: raid ? () => this.openModal({ type: 'contracts' }) : () => this.closeModal(),
       });
@@ -1822,11 +1831,10 @@ export class TownshipApp {
             <button class="btn-primary" id="hub-go-farm">HRÁT</button>
           </div>
           <div class="play-hub-card">
-            <div class="ui-ico-hub td-hub-ico">🛡️</div>
+            <img class="ui-ico-hub" src="./minigames/chest.webp" alt="">
             <strong>Obrana pokladnice</strong>
-            <div class="muted">Tower Defense • 4 vlny</div>
-            <p>Stavěj věže podél cesty a braň pokladnici před opicemi, které chtějí ukrást peníze!</p>
-            <button class="btn-primary" id="hub-go-td">HRÁT</button>
+            <p>Postav obranu podél stezky a zastav lupiče, než odnesou pytle s mincemi.</p>
+            <button class="btn-primary" id="hub-go-td">${getRaidNotice(this.state, Date.now())?.warning ? 'Bránit osadu' : 'Nacvičit obranu'}</button>
           </div>
         </div>
         <div class="hub-rewards-bar">

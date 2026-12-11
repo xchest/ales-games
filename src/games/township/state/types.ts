@@ -107,10 +107,12 @@ export interface MarketOffer {
 
 export interface TownshipState {
   palisadeExpedition?: 1 | 2 | 3;
+  defenseLessonComplete?: boolean;
+  defensePracticeRewardClaimed?: boolean;
   bandits?: {
     dueAt: number;
     pressure: number;
-    lastOutcome?: { kind: 'theft' | 'defense' | 'hideout'; coins: number };
+    lastOutcome?: { kind: 'theft' | 'defense' | 'hideout'; coins: number; lostCoins?: number };
   };
   version: number;
   mapVersion?: number;

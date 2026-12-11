@@ -64,25 +64,43 @@ export function tickBandits(state: TownshipState, now: number, heldRaid?: number
   return loseRaid(state, raid.dueAt, now) !== undefined;
 }
 
-export function loseRaid(state: TownshipState, dueAt: number, now: number): number | undefined {
+export function loseRaid(state: TownshipState, dueAt: number, now: number, atRisk?: number): number | undefined {
   const raid = getRaidNotice(state, now);
   if (raid?.dueAt !== dueAt || !raid.warning) return;
-  state.coins -= raid.loss;
+  const stolen = Math.min(state.coins, atRisk ?? raid.loss);
+  state.coins -= stolen;
   state.bandits = {
     dueAt: now + RAID_INTERVAL,
     pressure: Math.min(3, raid.pressure + 1),
-    lastOutcome: { kind: 'theft', coins: raid.loss },
+    lastOutcome: { kind: 'theft', coins: stolen },
   };
-  return raid.loss;
+  return stolen;
 }
 
-export function repelRaid(state: TownshipState, dueAt: number, now: number): number | undefined {
+export function coinsInBags(atRisk: number, bags: number, total: number): number {
+  return Math.floor(atRisk * bags / total);
+}
+
+export function repelRaid(state: TownshipState, dueAt: number, now: number,
+  result?: { atRisk: number; bags: number; total: number }): number | undefined {
   const raid = getRaidNotice(state, now);
   if (raid?.dueAt !== dueAt || !raid.warning) return;
+  const stake = Math.min(state.coins, result?.atRisk ?? raid.loss);
+  const saved = result ? coinsInBags(stake, result.bags, result.total) : stake;
+  const stolen = stake - saved;
+  state.coins -= stolen;
   state.bandits = {
     dueAt: now + RAID_INTERVAL,
     pressure: raid.pressure,
-    lastOutcome: { kind: 'defense', coins: raid.loss },
+    lastOutcome: { kind: 'defense', coins: saved, lostCoins: stolen },
   };
-  return raid.loss;
+  return saved;
+}
+
+export function claimDefensePracticeReward(state: TownshipState, rewards: { coins: number; challengePoints: number }): boolean {
+  if (state.defensePracticeRewardClaimed) return false;
+  state.defensePracticeRewardClaimed = true;
+  state.coins += rewards.coins;
+  state.challengePoints = Math.round(((state.challengePoints ?? 0) + rewards.challengePoints) * 100) / 100;
+  return true;
 }

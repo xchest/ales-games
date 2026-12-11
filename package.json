@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
     "test": "node --experimental-strip-types --test tests/township.engine.test.ts tests/cloudSync.test.ts tests/towerDefense.test.ts",
-    "test:e2e": "node tests/e2e.headless.mjs"
+    "test:e2e": "node tests/e2e.headless.mjs",
+    "test:defense:e2e": "node --experimental-strip-types tests/defensePlacement.e2e.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
