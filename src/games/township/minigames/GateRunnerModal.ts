@@ -1,5 +1,5 @@
 import { audio } from '../../../shared/audio';
-import { drawTrainingGate, drawTrainingSquad, paintTrainingTrail, type TrainingFormationChange } from './trainingArt';
+import { drawTrainingGate, drawTrainingSquad, drawWarStandard, paintTrainingTrail, type TrainingFormationChange } from './trainingArt';
 
 type WeaponType = 'basic' | 'spread' | 'rapid' | 'rocket';
 type RewardKind = 'spread' | 'rapid' | 'rocket' | 'shield' | 'freeze' | 'gold' | 'reinforce';
@@ -160,7 +160,13 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   let shield = 0;
   let freezeTimer = 0;
   let bonusCoins = 0;
+  const showStandards = !expedition && opts.stage >= 2;
+  const reinforcementInterval = 5.2;
+  const warningLead = 1.4;
+  const reinforcementY = 168;
+  const commanderX = (seconds: number) => W / 2 + Math.sin(seconds * 1.25) * 118;
   let bossSpawnTimer = 0;
+  let reinforcementX: number | null = null;
   let chargeClock = 0;
   let chargeX: number | null = null;
   let chargeTrail = 0;
@@ -289,6 +295,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     freezeTimer = 0;
     bonusCoins = 0;
     bossSpawnTimer = 0;
+    reinforcementX = null;
     chargeClock = 0;
     chargeX = null;
     chargeTrail = 0;
@@ -1116,7 +1123,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
             en.y += speed * dt;
           } else {
             en.y = 135;
-            en.x = expedition ? W / 2 : W / 2 + Math.sin(t * 1.25) * 118;
+            en.x = expedition ? W / 2 : commanderX(t);
             if (expedition && gameState === 'playing') {
               if (!guardianInArena) {
                 guardianInArena = true;
@@ -1143,11 +1150,16 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
               }
             }
             if (!expedition) bossSpawnTimer += dt;
-            if (!expedition && bossSpawnTimer >= 5.2) {
+            if (showStandards && reinforcementX === null && bossSpawnTimer >= reinforcementInterval - warningLead) {
+              reinforcementX = commanderX(t + reinforcementInterval - bossSpawnTimer);
+            }
+            if (!expedition && bossSpawnTimer >= reinforcementInterval) {
+              const entryX = reinforcementX ?? en.x;
               bossSpawnTimer = 0;
+              reinforcementX = null;
               enemies.push({
-                y: 168,
-                x: en.x,
+                y: reinforcementY,
+                x: entryX,
                 hp: 5 + opts.stage * 2,
                 maxHp: 5 + opts.stage * 2,
                 isBoss: false,
@@ -1452,22 +1464,44 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         ctx.restore();
       }
 
-      const hpWidth = en.isBoss ? 110 : 40;
+      const markedCommander = showStandards && en.isBoss;
+      const hpWidth = markedCommander ? 182 : en.isBoss ? 110 : 40;
       const hpY = expedition ? en.y + (en.isBoss ? 30 : 15) : Math.max(26, spriteY - drawH + (en.isBoss ? 29 : 14) - 30);
       const hpText = en.isBoss ? `${Math.max(0, en.hp)} / ${en.maxHp}` : `${Math.max(0, en.hp)}`;
-      ctx.fillStyle = '#101725ef';
-      ctx.beginPath();
-      ctx.roundRect(en.x - hpWidth / 2 - 5, hpY, hpWidth + 10, 28, 7);
-      ctx.fill();
+      if (markedCommander) {
+        drawWarStandard(ctx, en.x, hpY, hpWidth + 10, 28);
+      } else {
+        ctx.fillStyle = '#101725ef';
+        ctx.beginPath();
+        ctx.roundRect(en.x - hpWidth / 2 - 5, hpY, hpWidth + 10, 28, 7);
+        ctx.fill();
+      }
       ctx.fillStyle = '#ffffff';
       ctx.font = `700 ${en.isBoss ? 18 : 15}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(hpText, en.x, hpY + 10);
+      ctx.fillText(markedCommander ? `Velitel · ${hpText}` : hpText, en.x, hpY + 10);
       ctx.fillStyle = '#39415a';
       ctx.fillRect(en.x - hpWidth / 2, hpY + 21, hpWidth, 4);
       ctx.fillStyle = counterWindow > 0 && en.isBoss ? '#b7eee0' : '#f1a697';
       ctx.fillRect(en.x - hpWidth / 2, hpY + 21, hpWidth * Math.max(0, en.hp / en.maxHp), 4);
+    }
+
+    if (gameState === 'playing' && reinforcementX !== null && enemies.some(en => en.isBoss && en.hp > 0)) {
+      const remaining = (reinforcementInterval - bossSpawnTimer) / warningLead;
+      ctx.save();
+      ctx.strokeStyle = '#f9dda7';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(reinforcementX, reinforcementY + 17, 18 + 20 * remaining, 6 + 4 * remaining, 0, 0, 2 * Math.PI);
+      ctx.stroke();
+      drawWarStandard(ctx, reinforcementX, reinforcementY + 22, 94, 24);
+      ctx.font = '800 18px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff1cf';
+      ctx.fillText('Posily', reinforcementX, reinforcementY + 35);
+      ctx.restore();
     }
 
     // Bullets + Muzzle flash

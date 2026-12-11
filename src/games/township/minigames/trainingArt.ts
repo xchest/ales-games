@@ -283,3 +283,35 @@ export function drawTrainingSquad(
     ctx.restore();
   }
 }
+
+/** Ochre hide stretched across a wooden crossbar for the commander's field signals. */
+export function drawWarStandard(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number): void {
+  const left = x - width / 2;
+  const right = x + width / 2;
+  const bottom = y + height;
+  ctx.save();
+  ctx.fillStyle = '#473322';
+  ctx.fillRect(left - 4, y - 2, width + 8, 6);
+  ctx.strokeStyle = '#37241b';
+  ctx.lineWidth = 2;
+  ctx.fillStyle = '#783929';
+  ctx.beginPath();
+  ctx.moveTo(left, y + 2);
+  ctx.lineTo(right, y + 2);
+  ctx.lineTo(right - 2, bottom - 2);
+  ctx.lineTo(x + 9, bottom);
+  ctx.lineTo(x, bottom + 5);
+  ctx.lineTo(x - 9, bottom);
+  ctx.lineTo(left + 3, bottom - 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#edcf99';
+  for (const end of [left + 4, right - 7]) {
+    ctx.beginPath();
+    ctx.moveTo(end, y - 3);
+    ctx.lineTo(end + 3, y + 5);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
