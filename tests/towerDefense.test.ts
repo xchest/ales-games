@@ -9,14 +9,139 @@ import {
   markCarrier,
   LONG_DEFENSE_WAVES,
   placeTower,
+  specializeTower,
   startNextTdWave,
+  TOWER_SPECIALIZATIONS,
   TOWER_PADS,
+  towerKindsFor,
+  towerRange,
   tdWave,
   tickTd,
   upgradeTower,
   type MonkeyKind,
   type TowerKind,
 } from '../src/games/township/minigames/TowerDefenseEngine.ts';
+
+test('Twenty-wave defense unlocks six towers and paid specializations', () => {
+  const short = createTdState();
+  const long = createTdState(LONG_DEFENSE_WAVES);
+  assert.deepEqual(towerKindsFor(short), ['sling', 'ice', 'cannon']);
+  assert.deepEqual(towerKindsFor(long), ['sling', 'ice', 'cannon', 'spear', 'ember', 'drum']);
+  assert.equal(placeTower(short, 0, 'spear'), false);
+  assert.equal(placeTower(long, 0, 'spear'), true);
+  assert.equal(specializeTower(long, 0, 'bone-tips'), false);
+  long.gold = 200;
+  assert.equal(upgradeTower(long, 0), true);
+  const before = long.gold;
+  assert.equal(specializeTower(long, 0, 'bone-tips'), true);
+  assert.equal(long.gold, before - TOWER_SPECIALIZATIONS.spear[0].cost);
+  assert.equal(long.towers[0].specialization, 'bone-tips');
+  assert.equal(specializeTower(long, 0, 'hunter-sight'), false);
+  assert.equal(upgradeTower(long, 0), true);
+  assert.equal(long.towers[0].level, 3);
+});
+
+test('Drums reach real neighboring pads, boost without stacking and extend through far echo', () => {
+  const distance = Math.hypot(
+    TOWER_PADS[1].x - TOWER_PADS[0].x,
+    TOWER_PADS[1].y - TOWER_PADS[0].y,
+  );
+  const drum = { padId: 1, kind: 'drum' as const, level: 1, cooldown: 0 };
+  assert.equal(distance, 32);
+  assert.equal(towerRange(drum), 32);
+  assert.ok(TOWER_PADS.some((pad, index) => index !== drum.padId &&
+    Math.hypot(pad.x - TOWER_PADS[drum.padId].x, pad.y - TOWER_PADS[drum.padId].y) <= towerRange(drum)));
+  assert.equal(towerRange({ ...drum, specialization: 'far-echo' }), 42);
+
+  const state = createTdState(LONG_DEFENSE_WAVES);
+  state.spawnQueue = [];
+  state.towers = [
+    { padId: 0, kind: 'sling', level: 1, cooldown: 1 },
+    drum,
+    { padId: 4, kind: 'drum', level: 1, cooldown: 0 },
+  ];
+  tickTd(state, 0.05);
+  assert.ok(Math.abs(state.towers[0].cooldown - 0.9375) < 0.0001);
+});
+
+test('Ember damage expires cleanly and smoke uses its stated slow duration', () => {
+  const state = createTdState(LONG_DEFENSE_WAVES);
+  state.spawnQueue = [];
+  state.gold = 500;
+  assert.ok(placeTower(state, 0, 'ember'));
+  assert.ok(upgradeTower(state, 0));
+  assert.ok(specializeTower(state, 0, 'choking-smoke'));
+  const raider = { ...createRescueLesson().monkeys[0], x: 28, y: 18, hp: 1000, maxHp: 1000, speed: 0 };
+  state.monkeys = [raider];
+  tickTd(state, 1 / 60);
+  assert.equal(raider.burnTimer, 2.8);
+  assert.ok(Math.abs(raider.slowTimer - (1.35 - 1 / 60)) < 0.0001);
+  raider.x = 100;
+  for (let frame = 0; frame < 60 * 3; frame++) tickTd(state, 1 / 60);
+  assert.equal(raider.burnTimer, 0);
+  assert.equal(raider.burnDps, 0);
+});
+
+test('Two specialization branches support distinct winning twenty-wave strategies', () => {
+  const desired: Array<[number, TowerKind]> = [
+    [0, 'spear'], [1, 'sling'], [2, 'ember'], [3, 'drum'],
+    [4, 'spear'], [5, 'ember'], [6, 'sling'], [7, 'ice'],
+  ];
+  for (const branch of [0, 1] as const) {
+    const state = createTdState(LONG_DEFENSE_WAVES);
+    const invest = () => {
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const [pad, kind] of desired) {
+          if (!state.towers.some(t => t.padId === pad) && placeTower(state, pad, kind)) {
+            changed = true;
+            break;
+          }
+        }
+        if (changed) continue;
+        for (const [pad] of desired) {
+          const tower = state.towers.find(t => t.padId === pad);
+          if (tower && tower.level < 2 && upgradeTower(state, pad)) {
+            changed = true;
+            break;
+          }
+        }
+        if (changed) continue;
+        for (const [pad] of desired) {
+          const tower = state.towers.find(t => t.padId === pad);
+          const option = tower && TOWER_SPECIALIZATIONS[tower.kind][branch];
+          if (tower && !tower.specialization && option && specializeTower(state, pad, option.id)) {
+            changed = true;
+            break;
+          }
+        }
+        if (changed) continue;
+        for (const [pad] of desired) {
+          const tower = state.towers.find(t => t.padId === pad);
+          if (tower && tower.level < 3 && upgradeTower(state, pad)) {
+            changed = true;
+            break;
+          }
+        }
+      }
+    };
+    invest();
+    for (let frame = 0; state.phase === 'playing' && frame < 40_000; frame++) {
+      tickTd(state, 0.05);
+      if (state.awaitingNextWave) {
+        invest();
+        startNextTdWave(state);
+      }
+    }
+    assert.equal(state.phase, 'won', `specialization branch ${branch}`);
+    assert.equal(state.wave, 20);
+    assert.equal(state.vaultBags, 6);
+    assert.ok(state.towers.some(t => t.kind === 'drum' && t.specialization));
+    assert.ok(state.towers.some(t => t.kind === 'ember' && t.specialization));
+    assert.ok(state.towers.some(t => t.kind === 'spear' && t.specialization));
+  }
+});
 
 test('Long defense has twenty authored waves and waits for the player between them', () => {
   assert.equal(LONG_DEFENSE_WAVES, 20);

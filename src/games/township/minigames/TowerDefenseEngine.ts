@@ -1,4 +1,4 @@
-export type TowerKind = 'sling' | 'ice' | 'cannon';
+export type TowerKind = 'sling' | 'ice' | 'cannon' | 'spear' | 'ember' | 'drum';
 export type MonkeyKind = 'chimp' | 'runner' | 'gorilla' | 'swarm' | 'shield' | 'chief';
 
 export interface TdPoint {
@@ -16,6 +16,13 @@ export interface TowerDef {
   damage: number;
   slowSec: number;
   aoeRadius: number;
+}
+
+export interface TowerSpecialization {
+  id: string;
+  name: string;
+  description: string;
+  cost: number;
 }
 
 export const TOWER_DEFS: Record<TowerKind, TowerDef> = {
@@ -52,7 +59,70 @@ export const TOWER_DEFS: Record<TowerKind, TowerDef> = {
     slowSec: 0,
     aoeRadius: 13,
   },
+  spear: {
+    kind: 'spear',
+    name: 'Oštěpaři',
+    icon: 'spear-camp',
+    cost: 50,
+    range: 34,
+    fireRate: 1.25,
+    damage: 38,
+    slowSec: 0,
+    aoeRadius: 0,
+  },
+  ember: {
+    kind: 'ember',
+    name: 'Strážci ohně',
+    icon: 'ember-camp',
+    cost: 45,
+    range: 23,
+    fireRate: 1.05,
+    damage: 5,
+    slowSec: 0,
+    aoeRadius: 7,
+  },
+  drum: {
+    kind: 'drum',
+    name: 'Bubeníci',
+    icon: 'drum-camp',
+    cost: 45,
+    range: 32,
+    fireRate: 0,
+    damage: 0,
+    slowSec: 0,
+    aoeRadius: 0,
+  },
 };
+
+export const TOWER_SPECIALIZATIONS: Record<TowerKind, readonly [TowerSpecialization, TowerSpecialization]> = {
+  sling: [
+    { id: 'quick-cord', name: 'Krátká šňůra', description: 'Prakovníci střílí o 35 % rychleji.', cost: 42 },
+    { id: 'heavy-stones', name: 'Těžké kameny', description: 'O 45 % větší zásah, ale pomalejší střelba.', cost: 45 },
+  ],
+  ice: [
+    { id: 'wide-net', name: 'Široká síť', description: 'Síť zachytí i nájezdníky kolem cíle.', cost: 42 },
+    { id: 'tight-knots', name: 'Pevné uzly', description: 'Zpomalení vydrží o 70 % déle.', cost: 38 },
+  ],
+  cannon: [
+    { id: 'shield-breaker', name: 'Drtič štítů', description: 'O 60 % silnější proti těžkým nájezdníkům.', cost: 52 },
+    { id: 'stone-rain', name: 'Kamenný déšť', description: 'Větší plocha zásahu za cenu menší síly.', cost: 50 },
+  ],
+  spear: [
+    { id: 'bone-tips', name: 'Kostěné hroty', description: 'O 60 % silnější proti těžkým nájezdníkům.', cost: 45 },
+    { id: 'hunter-sight', name: 'Lovecký rozhled', description: 'Delší dostřel a silnější zásah označeného nosiče.', cost: 48 },
+  ],
+  ember: [
+    { id: 'hot-coals', name: 'Žhavé uhlíky', description: 'Oheň hoří déle a působí větší škodu.', cost: 40 },
+    { id: 'choking-smoke', name: 'Dusivý kouř', description: 'Zásah kouřem zpomalí nájezdníky na 1,35 s.', cost: 42 },
+  ],
+  drum: [
+    { id: 'war-rhythm', name: 'Válečný rytmus', description: 'Blízké věže střílí o 45 % rychleji.', cost: 40 },
+    { id: 'far-echo', name: 'Daleká ozvěna', description: 'Povzbuzení dosáhne o 10 kroků dál.', cost: 38 },
+  ],
+};
+
+const SHORT_TOWERS: readonly TowerKind[] = ['sling', 'ice', 'cannon'];
+const LONG_TOWERS: readonly TowerKind[] = [...SHORT_TOWERS, 'spear', 'ember', 'drum'];
 
 export const TD_PATH: TdPoint[] = [
   { x: 6, y: 18 },
@@ -79,6 +149,7 @@ export interface PlacedTower {
   kind: TowerKind;
   level: number;
   cooldown: number;
+  specialization?: string;
 }
 
 export interface TdMonkey {
@@ -94,6 +165,8 @@ export interface TdMonkey {
   carryingGold: boolean;
   slowTimer: number;
   rewardGold: number;
+  burnTimer?: number;
+  burnDps?: number;
 }
 
 export interface TdProjectile {
@@ -133,6 +206,16 @@ export interface TdState {
 }
 
 export const LONG_DEFENSE_WAVES = 20;
+
+export function towerKindsFor(state: TdState): readonly TowerKind[] {
+  return state.maxWaves === LONG_DEFENSE_WAVES ? LONG_TOWERS : SHORT_TOWERS;
+}
+
+export function towerRange(tower: PlacedTower): number {
+  const extra = tower.specialization === 'hunter-sight' ? 8
+    : tower.specialization === 'far-echo' ? 10 : 0;
+  return TOWER_DEFS[tower.kind].range + (tower.level - 1) * 3 + extra;
+}
 
 export function lastBagCarrier(state: TdState): TdMonkey | undefined {
   if (state.vaultBags !== 0 || state.phase !== 'playing') return;
@@ -274,6 +357,7 @@ export function placeTower(state: TdState, padId: number, kind: TowerKind): bool
   if (state.phase !== 'playing') return false;
   if (padId < 0 || padId >= TOWER_PADS.length) return false;
   if (state.towers.some((t) => t.padId === padId)) return false;
+  if (!towerKindsFor(state).includes(kind)) return false;
   const def = TOWER_DEFS[kind];
   if (state.gold < def.cost) return false;
   state.gold -= def.cost;
@@ -289,6 +373,17 @@ export function upgradeTower(state: TdState, padId: number): boolean {
   if (state.gold < upgCost) return false;
   state.gold -= upgCost;
   tower.level++;
+  return true;
+}
+
+export function specializeTower(state: TdState, padId: number, id: string): boolean {
+  if (state.phase !== 'playing' || state.maxWaves !== LONG_DEFENSE_WAVES) return false;
+  const tower = state.towers.find(t => t.padId === padId);
+  if (!tower || tower.level < 2 || tower.specialization) return false;
+  const option = TOWER_SPECIALIZATIONS[tower.kind].find(item => item.id === id);
+  if (!option || state.gold < option.cost) return false;
+  state.gold -= option.cost;
+  tower.specialization = option.id;
   return true;
 }
 
@@ -330,10 +425,27 @@ function spawnMonkey(state: TdState, kind: MonkeyKind): void {
   });
 }
 
-function damageMonkey(m: TdMonkey, dmg: number, tower: TowerDef): void {
-  m.hp -= m.kind === 'shield' && tower.kind === 'sling' ? Math.ceil(dmg * 0.6) : dmg;
-  const slowSec = m.kind === 'chief' ? tower.slowSec / 2 : tower.slowSec;
+const HEAVY_RAIDERS: readonly MonkeyKind[] = ['shield', 'gorilla', 'chief'];
+
+function damageMonkey(m: TdMonkey, dmg: number, tower: PlacedTower): void {
+  const def = TOWER_DEFS[tower.kind];
+  let finalDamage = m.kind === 'shield' && tower.kind === 'sling' ? Math.ceil(dmg * 0.6) : dmg;
+  if (HEAVY_RAIDERS.includes(m.kind)) {
+    if (tower.kind === 'spear') finalDamage = Math.round(finalDamage * 1.45);
+    if (tower.specialization === 'bone-tips' || tower.specialization === 'shield-breaker') {
+      finalDamage = Math.round(finalDamage * 1.6);
+    }
+  }
+  m.hp -= finalDamage;
+  let slowSec = m.kind === 'chief' ? def.slowSec / 2 : def.slowSec;
+  if (tower.specialization === 'tight-knots') slowSec *= 1.7;
   if (slowSec > 0) m.slowTimer = Math.max(m.slowTimer, slowSec);
+  if (tower.kind === 'ember') {
+    const strong = tower.specialization === 'hot-coals';
+    m.burnTimer = Math.max(m.burnTimer ?? 0, strong ? 4.5 : 2.8);
+    m.burnDps = Math.max(m.burnDps ?? 0, (strong ? 18 : 12) * (1 + (tower.level - 1) * 0.25));
+    if (tower.specialization === 'choking-smoke') m.slowTimer = Math.max(m.slowTimer, 1.35);
+  }
 }
 
 export function tickTd(state: TdState, dt: number): void {
@@ -369,31 +481,53 @@ export function tickTd(state: TdState, dt: number): void {
   }
 
   const marked = state.monkeys.find(m => m.id === state.markedId);
+  for (const m of state.monkeys) {
+    if ((m.burnTimer ?? 0) <= 0) continue;
+    m.hp -= (m.burnDps ?? 0) * clampedDt;
+    m.burnTimer = Math.max(0, m.burnTimer! - clampedDt);
+    if (m.burnTimer === 0) m.burnDps = 0;
+  }
   for (const t of state.towers) {
     if (state.rescueLesson && !state.markUsed) continue;
     const pad = TOWER_PADS[t.padId];
     const def = TOWER_DEFS[t.kind];
-    t.cooldown -= clampedDt;
+    if (t.kind === 'drum') continue;
+    let drumBoost = 1;
+    for (const drum of state.towers) {
+      if (drum.kind !== 'drum') continue;
+      const drumPad = TOWER_PADS[drum.padId];
+      if (Math.hypot(drumPad.x - pad.x, drumPad.y - pad.y) <= towerRange(drum)) {
+        drumBoost = Math.max(drumBoost, drum.specialization === 'war-rhythm' ? 1.45 : 1.25);
+      }
+    }
+    t.cooldown -= clampedDt * drumBoost;
     if (t.cooldown > 0) continue;
 
-    const range = def.range + (t.level - 1) * 3;
+    const range = towerRange(t);
     const inRange = (m: TdMonkey) => m.hp > 0 && Math.hypot(m.x - pad.x, m.y - pad.y) <= range;
     const target = marked && inRange(marked) ? marked : state.monkeys.find(inRange);
     if (!target) continue;
 
-    t.cooldown = def.fireRate / (1 + (t.level - 1) * 0.18);
-    const dmg = Math.round(def.damage * (1 + (t.level - 1) * 0.45));
-    const aimedDamage = target === marked ? Math.round(dmg * 1.5) : dmg;
+    const fireRateMult = t.specialization === 'quick-cord' ? 1 / 1.35
+      : t.specialization === 'heavy-stones' ? 1.2 : 1;
+    t.cooldown = def.fireRate * fireRateMult / (1 + (t.level - 1) * 0.18);
+    const damageMult = t.specialization === 'heavy-stones' ? 1.45
+      : t.specialization === 'stone-rain' ? 0.85 : 1;
+    const dmg = Math.round(def.damage * damageMult * (1 + (t.level - 1) * 0.45));
+    const markedMult = t.specialization === 'hunter-sight' ? 2 : 1.5;
+    const aimedDamage = target === marked ? Math.round(dmg * markedMult) : dmg;
     state.projectiles.push({ fromX: pad.x, fromY: pad.y, toX: target.x, toY: target.y, kind: t.kind, ttl: 0.18 });
 
-    if (def.aoeRadius > 0) {
+    const aoeRadius = t.specialization === 'wide-net' ? 8
+      : t.specialization === 'stone-rain' ? def.aoeRadius + 7 : def.aoeRadius;
+    if (aoeRadius > 0) {
       for (const m of state.monkeys) {
-        if (Math.hypot(m.x - target.x, m.y - target.y) <= def.aoeRadius) {
-          damageMonkey(m, m === target ? aimedDamage : dmg, def);
+        if (Math.hypot(m.x - target.x, m.y - target.y) <= aoeRadius) {
+          damageMonkey(m, m === target ? aimedDamage : dmg, t);
         }
       }
     } else {
-      damageMonkey(target, aimedDamage, def);
+      damageMonkey(target, aimedDamage, t);
     }
   }
 

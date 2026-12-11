@@ -12,10 +12,13 @@ import {
   markCarrier,
   placeTower,
   startNextTdWave,
+  specializeTower,
   tickTd,
   TOWER_DEFS,
   TOWER_PADS,
+  TOWER_SPECIALIZATIONS,
   tdWave,
+  towerKindsFor,
   type TdMonkey,
   type TowerKind,
   upgradeTower,
@@ -25,6 +28,9 @@ const TOWER_EFFECT: Record<TowerKind, string> = {
   sling: 'Rychlá střelba',
   ice: 'Zpomalení sítí',
   cannon: 'Zásah do houfu',
+  spear: 'Daleký průraz štítů',
+  ember: 'Oheň působí dál',
+  drum: 'Zrychlí blízké věže',
 };
 
 function defenseIcon(asset: string): string {
@@ -44,7 +50,12 @@ export interface TowerDefenseOptions {
 export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefenseOptions): () => void {
   const raid = opts.raid;
   let practiceWaves = 4;
-  const newDefense = () => createTdState(raid ? 1 + raid.pressure : practiceWaves);
+  const freshPracticeStates = () => new Map([
+    [4, createTdState(4)],
+    [LONG_DEFENSE_WAVES, createTdState(LONG_DEFENSE_WAVES)],
+  ]);
+  let practiceStates = freshPracticeStates();
+  const newDefense = () => raid ? createTdState(1 + raid.pressure) : practiceStates.get(practiceWaves)!;
   let state = opts.showLesson ? createRescueLesson() : newDefense();
   let started = state.rescueLesson;
   let practiceRewardClaimed = opts.practiceRewardClaimed;
@@ -132,12 +143,30 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       const def = TOWER_DEFS[existing.kind];
       const upgCost = Math.round(def.cost * 0.85 * existing.level);
       const canUpg = existing.level < 3 && state.gold >= upgCost;
+      const specializations = TOWER_SPECIALIZATIONS[existing.kind];
+      const activeSpecialization = specializations.find((choice) => choice.id === existing.specialization);
+      const specializationMarkup = state.maxWaves === LONG_DEFENSE_WAVES && existing.level >= 2
+        ? activeSpecialization
+          ? `<div class="td-specialization-active"><span>${activeSpecialization.name}</span><small>${activeSpecialization.description}</small></div>`
+          : `<div class="td-specializations" aria-label="Specializace věže">
+              <span>Vyber specializaci</span>
+              <div>${specializations.map((choice) => `
+                <button class="td-specialization-btn" data-td-specialization="${choice.id}" ${state.gold < choice.cost ? 'disabled' : ''}>
+                  <span>${choice.name}</span>
+                  <small>${choice.description}</small>
+                  <em>${choice.cost}${defenseIcon('coin')}</em>
+                </button>`).join('')}</div>
+            </div>`
+        : '';
       barEl.innerHTML = `
-        <div class="td-bar-info">${defenseIcon(def.icon)}
-          <span>${def.name} · úroveň ${existing.level}<small>${padLabel}</small></span></div>
-        <button class="btn-primary td-build-btn" id="td-upg" ${!canUpg ? 'disabled' : ''}>
-          ${existing.level >= 3 ? 'Nejvyšší úroveň' : `Vylepšit · ${upgCost} ${defenseIcon('coin')}`}
-        </button>
+        <div class="td-tower-summary">
+          <div class="td-bar-info">${defenseIcon(def.icon)}
+            <span>${def.name} · úroveň ${existing.level}<small>${padLabel}</small></span></div>
+          <button class="btn-primary td-build-btn" id="td-upg" ${!canUpg ? 'disabled' : ''}>
+            ${existing.level >= 3 ? 'Nejvyšší úroveň' : `Vylepšit · ${upgCost} ${defenseIcon('coin')}`}
+          </button>
+        </div>
+        ${specializationMarkup}
       `;
       barEl.querySelector('#td-upg')?.addEventListener('click', () => {
         if (selectedPadId !== null && upgradeTower(state, selectedPadId)) {
@@ -147,10 +176,20 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
           audio.playError();
         }
       });
+      barEl.querySelectorAll<HTMLButtonElement>('[data-td-specialization]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (selectedPadId !== null && specializeTower(state, selectedPadId, btn.dataset.tdSpecialization!)) {
+            audio.playChime();
+            renderBar();
+          } else {
+            audio.playError();
+          }
+        });
+      });
       return;
     }
 
-    barEl.innerHTML = (['sling', 'ice', 'cannon'] as TowerKind[])
+    barEl.innerHTML = `<div class="td-build-list" aria-label="Pravěké věže">${towerKindsFor(state)
       .map((kind) => {
         const def = TOWER_DEFS[kind];
         const disabled = selectedPadId === null || state.gold < def.cost;
@@ -163,7 +202,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
           </button>
         `;
       })
-      .join('');
+      .join('')}</div>`;
 
     barEl.querySelectorAll<HTMLButtonElement>('[data-td-kind]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -228,6 +267,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     overlayEl.classList.remove('hidden');
     overlayEl.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     overlayEl.querySelector('#td-replay')?.addEventListener('click', () => {
+      practiceStates = freshPracticeStates();
       state = newDefense();
       started = false;
       selectedPadId = 0;
@@ -369,7 +409,9 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
   lengthPicker?.addEventListener('change', (event) => {
     if (started || state.rescueLesson || !(event.target instanceof HTMLInputElement)) return;
     practiceWaves = Number(event.target.value) === LONG_DEFENSE_WAVES ? LONG_DEFENSE_WAVES : 4;
-    state.maxWaves = practiceWaves;
+    state = practiceStates.get(practiceWaves)!;
+    selectedPadId = 0;
+    renderBar();
     draw();
     updateHint();
   });
