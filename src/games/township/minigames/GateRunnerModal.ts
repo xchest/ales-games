@@ -1,5 +1,5 @@
 import { audio } from '../../../shared/audio';
-import { drawTrainingGate, drawTrainingSquad, paintTrainingTrail, type TrainingCrossing } from './trainingArt';
+import { drawTrainingGate, drawTrainingSquad, paintTrainingTrail, type TrainingFormationChange } from './trainingArt';
 
 type WeaponType = 'basic' | 'spread' | 'rapid' | 'rocket';
 type RewardKind = 'spread' | 'rapid' | 'rocket' | 'shield' | 'freeze' | 'gold' | 'reinforce';
@@ -175,7 +175,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const chargeTravelTime = 0.32;
 
   const bullets: Bullet[] = [];
-  let crossing: TrainingCrossing | null = null;
+  let formationChange: TrainingFormationChange | null = null;
+  let shieldFlash = 0;
   let gatesPassed = 0;
   const gates: GateObj[] = [];
   const enemies: EnemyWave[] = [];
@@ -242,6 +243,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       audio.playChime();
     } else if (kind === 'shield') {
       shield = Math.min(3, shield + 1);
+      shieldFlash = 0;
       addFloatingMsg(x, y, '🛡️ Štít +1', '#38bdf8');
       audio.playChime();
     } else if (kind === 'freeze') {
@@ -263,7 +265,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   }
 
   function buildTrack(): void {
-    crossing = null;
+    formationChange = null;
+    shieldFlash = 0;
     gatesPassed = 0;
     showGateRecord();
     gates.length = 0;
@@ -493,16 +496,16 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const footer = container.querySelector<HTMLElement>('#run-footer')!;
   const statusBar = container.querySelector<HTMLElement>('#run-status-bar')!;
   const record = container.querySelector<HTMLElement>('.training-record');
-  function showGateRecord(operation?: string): void {
+  function showGateRecord(operation?: string, before = squad): void {
     if (!record) return;
     record.dataset.gateRow = String(gatesPassed);
     const heading = '<span>Brána ' + gatesPassed + ' / ' + gateRows + '</span>';
-    if (!crossing || !operation) {
+    if (!operation) {
       delete record.dataset.tone;
       record.innerHTML = heading + '<span class="gate-next">Před první branou</span>';
       return;
     }
-    const { before, after } = crossing;
+    const after = squad;
     record.dataset.tone = after >= before ? 'gain' : 'loss';
     record.innerHTML = heading + `<span class="gate-equation"><span>${before}</span><b class="gate-op">${operation}</b><span aria-hidden="true">→</span><strong class="gate-total">${after}</strong></span>`;
   }
@@ -555,7 +558,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     statusBar.innerHTML = `
       <span class="runner-pill runner-squad"><strong>${squad}</strong> v oddílu</span>
       <span class="runner-pill">${wLabel}</span>
-      <span class="runner-pill">Štít <strong>${shield}</strong>${freezeTimer > 0 ? ` · Mrazení ${Math.ceil(freezeTimer)} s` : ''}</span>
+      <span class="runner-pill">Štít ${shieldFlash > 0 ? `${shield + 1} → ` : ''}<strong>${shield}</strong>${freezeTimer > 0 ? ` · Mrazení ${Math.ceil(freezeTimer)} s` : ''}</span>
       <span class="runner-pill runner-loot"><strong>+${bonusCoins}</strong> ${coinIcon}</span>
     `;
   }
@@ -658,15 +661,18 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     if (shield > 0 && (!expedition || mode === 'defense')) {
       shield -= 1;
       spawnParticles(playerX, H - 72, '#38bdf8', 14, 4);
-      addFloatingMsg(hitX, hitY - 12, expedition ? 'Štít zachytil výpad' : '🛡️ Štít pohlcen!', '#38bdf8');
+      if (expedition) addFloatingMsg(hitX, hitY - 12, 'Štít zachytil výpad', '#38bdf8');
+      else shieldFlash = 1.25;
       shakeTimer = 0.12;
       audio.playPop();
       updateStatusBar();
       return;
     }
+    const before = squad;
     squad = Math.max(0, squad - loss);
+    if (!expedition) formationChange = { before, after: squad, remaining: 1.5 };
     spawnParticles(playerX, H - 62, '#ef4444', 14, 4);
-    addFloatingMsg(hitX, hitY - 12, expedition ? `−${loss} lovci` : `-${loss} vojáků`, '#fca5a5');
+    if (expedition) addFloatingMsg(hitX, hitY - 12, `−${loss} lovci`, '#fca5a5');
     shakeTimer = expedition ? 0.08 : 0.22;
     updateStatusBar();
     audio.playError();
@@ -827,7 +833,11 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       return;
     }
 
-    if (crossing && crossing.remaining > 0) crossing.remaining = Math.max(0, crossing.remaining - dt);
+    if (formationChange && formationChange.remaining > 0) formationChange.remaining = Math.max(0, formationChange.remaining - dt);
+    if (shieldFlash > 0) {
+      shieldFlash = Math.max(0, shieldFlash - dt);
+      if (!shieldFlash) updateStatusBar();
+    }
     if (muzzleFlash > 0) muzzleFlash -= dt;
     if (shakeTimer > 0) shakeTimer -= dt;
     if (victoryPause > 0) {
@@ -1042,9 +1052,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
             if (g.op === 'add' || g.op === 'mul') audio.playChime();
             else audio.playError();
             squad = Math.max(0, squad);
-            crossing = { before, after: squad, remaining: 1.5 };
+            formationChange = { before, after: squad, remaining: 1.5 };
             gatesPassed++;
-            showGateRecord(formatGate(g));
+            showGateRecord(formatGate(g), before);
             updateStatusBar();
             if (squad === 0) {
               gameState = 'lost';
@@ -1502,7 +1512,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
 
     // Illustrated Blue Squad soldiers
-    if (!expedition) drawTrainingSquad(ctx, soldierImg, playerX, H, squad, t, mode === 'defense', crossing);
+    if (!expedition) drawTrainingSquad(ctx, soldierImg, playerX, H, squad, t, mode === 'defense', formationChange, shieldFlash);
     const drawCount = expedition ? Math.min(9, squad) : 0;
     for (let i = 0; i < drawCount; i++) {
       const columns = 3;

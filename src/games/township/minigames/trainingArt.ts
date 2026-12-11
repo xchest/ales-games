@@ -63,7 +63,7 @@ export function paintTrainingTrail(image: HTMLImageElement, width: number, heigh
   return layer;
 }
 
-export interface TrainingCrossing {
+export interface TrainingFormationChange {
   before: number;
   after: number;
   remaining: number;
@@ -109,6 +109,12 @@ function uniform(sprite: HTMLImageElement, guarding: boolean, style: Uniform, di
     return stamp;
   }
   g.drawImage(sprite, 2, 0, stamp.width - 4, 80);
+  if (style === 'loss') {
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = 'rgba(190, 62, 33, .42)';
+    g.fillRect(0, 0, stamp.width, stamp.height);
+    g.globalCompositeOperation = 'source-over';
+  }
   const x = stamp.width * (guarding ? .29 : .45);
   const y = 41;
   // A broad dyed-hide shield gives each hunter one readable patch of team colour.
@@ -120,22 +126,28 @@ function uniform(sprite: HTMLImageElement, guarding: boolean, style: Uniform, di
   g.fill(); g.strokeStyle = '#283b34'; g.lineWidth = 2.4; g.stroke();
   g.beginPath(); g.moveTo(x - 7, y - 2); g.lineTo(x, y + 4); g.lineTo(x + 7, y - 2);
   g.strokeStyle = style === 'regular' ? '#a4f5dc' : '#fff0b7'; g.lineWidth = 3.6; g.stroke();
+  if (style === 'loss') {
+    g.beginPath(); g.moveTo(x - 6, y - 5); g.lineTo(x + 6, y + 7);
+    g.moveTo(x + 6, y - 5); g.lineTo(x - 6, y + 7);
+    g.strokeStyle = '#fff1da'; g.lineWidth = 3.5; g.stroke();
+  }
   variants.set(key, stamp);
   return stamp;
 }
 
 export function drawTrainingSquad(
   ctx: CanvasRenderingContext2D, sprite: HTMLImageElement, x: number, ground: number,
-  count: number, time: number, guarding: boolean, crossing: TrainingCrossing | null,
+  count: number, time: number, guarding: boolean, change: TrainingFormationChange | null, shieldFlash: number,
 ): void {
-  if (count < 1) return;
   const width = ctx.canvas.width;
   const stride = guarding ? .92 : 1.2;
-  const moving = !!crossing && crossing.remaining > 0;
-  const gain = crossing ? crossing.after - crossing.before : 0;
-  const elapsed = moving ? 1 - crossing.remaining / 1.5 : 1;
+  const moving = !!change && change.remaining > 0;
+  const gain = change ? change.after - change.before : 0;
+  const elapsed = moving ? 1 - change.remaining / 1.5 : 1;
   const departing = moving && gain < 0;
-  const total = Math.min(MAX_INDIVIDUALS, departing ? Math.max(count, crossing.before) : count);
+  const lostFigures = departing ? Math.min(MAX_INDIVIDUALS, change.before) - Math.min(MAX_INDIVIDUALS, change.after) : 0;
+  const total = Math.min(MAX_INDIVIDUALS, count + lostFigures);
+  if (!total) return;
   const last = ranks.findIndex(rank => rank.first + rank.capacity >= total);
   const lastRank = ranks[last];
   const base = ground - 12;
@@ -148,6 +160,7 @@ export function drawTrainingSquad(
   const halfSpan = ((lastRank.capacity - 1) / 2 + (last % 2) * .32) * lastRank.gap * (guarding ? 1.08 : 1);
   const leftScale = Math.min(1, leftLimit / halfSpan), rightScale = Math.min(1, rightLimit / halfSpan);
   ctx.save();
+  const retreating: { stamp: HTMLCanvasElement; x: number; y: number; size: number; alpha: number }[] = [];
   // Draw far to near so the large foreground figures keep their silhouettes.
   for (let r = last; r >= 0; r--) {
     const rank = ranks[r];
@@ -158,22 +171,30 @@ export function drawTrainingSquad(
       const offset = side * (Math.floor(j / 2) + .5 + (r % 2) * .32) * rank.gap * (guarding ? 1.08 : 1);
       const target = x + offset * (side < 0 ? leftScale : rightScale);
       const foot = base - rank.depth - (j % 4 < 2 ? 0 : 2);
-      const joining = moving && gain > 0 && index >= crossing.before && index < crossing.after;
-      const leaving = departing && index >= count && index < crossing.before;
+      const joining = moving && gain > 0 && index >= change.before && index < change.after;
+      const leaving = departing && index >= count;
       let travel = 0;
       if (joining || leaving) {
-        const first = joining ? crossing.before : count;
+        const first = joining ? change.before : count;
         const stagger = ((index - first) % 7) * .045;
         const phase = Math.max(0, Math.min(1, (elapsed - stagger) / .64));
         if ((joining && !phase) || (leaving && phase >= 1)) continue;
-        travel = joining ? (1 - phase) ** 2 : phase ** 2;
-        ctx.globalAlpha = joining ? Math.min(1, phase * 7) : 1 - phase;
+        travel = joining ? (1 - phase) ** 2 : 1 - (1 - phase) ** 2;
+        ctx.globalAlpha = joining ? Math.min(1, phase * 7) : Math.min(1, (1 - phase) * 2.8);
       }
-      const wing = Math.max(12, Math.min(width - 12, target + side * (56 + 8 * (j % 3))));
+      let wing = target + side * (56 + 8 * (j % 3));
+      if (leaving) {
+        // At a rail, retreat into the open lane so the edge cannot hide the loss.
+        const exitSide = x < halfSpan + 64 ? 1 : width - x < halfSpan + 64 ? -1 : side;
+        wing = x + exitSide * (halfSpan + 26 + 16 * (j % 4));
+      }
+      wing = Math.max(12, Math.min(width - 12, wing));
       const march = Math.sin(time * 10 + index * 2.4);
       const size = rank.height * (1 - .15 * travel);
       const sx = target + (wing - target) * travel + march * stride * size / 60;
-      const sy = foot - (36 + (j % 3) * 7) * travel - Math.abs(march) * size / 29;
+      const retreat = Math.min(ground + size * .2 - foot, 42);
+      const verticalTravel = leaving ? retreat : -(36 + (j % 3) * 7);
+      const sy = foot + verticalTravel * travel - Math.abs(march) * size / 29;
       // Use cached stamps even for distant ranks. A small shadow grounds the nearest feet.
       if (r < 4) {
         ctx.fillStyle = '#504b3a4d'; ctx.beginPath();
@@ -181,21 +202,32 @@ export function drawTrainingSquad(
       }
       const marked = (joining && elapsed < .88) || leaving;
       const stamp = r >= 10 ? (marked ? distantHighlight : distant) : (marked ? highlight : regular);
-      if (stamp) ctx.drawImage(stamp, sx - size * ratio / 2, sy - size, size * ratio, size);
+      if (stamp && leaving) {
+        retreating.push({ stamp, x: sx, y: sy, size, alpha: ctx.globalAlpha });
+      } else if (stamp) {
+        ctx.drawImage(stamp, sx - size * ratio / 2, sy - size, size * ratio, size);
+      }
       ctx.globalAlpha = 1;
     }
   }
+  // March the retreating soldiers across the surviving formation and out of its ranks.
+  for (const figure of retreating) {
+    ctx.globalAlpha = figure.alpha;
+    ctx.drawImage(figure.stamp, figure.x - figure.size * ratio / 2, figure.y - figure.size, figure.size * ratio, figure.size);
+  }
+  ctx.globalAlpha = 1;
   // Beyond the individual draw budget a standard carries the remaining soldiers.
   // An incoming reserve company marches in with its own strength before merging.
-  if (count > MAX_INDIVIDUALS && distant) {
-    const reserve = count - MAX_INDIVIDUALS;
+  const reserve = Math.max(0, count - MAX_INDIVIDUALS);
+  const lostReserve = departing ? Math.max(0, change.before - MAX_INDIVIDUALS) - Math.max(0, change.after - MAX_INDIVIDUALS) : 0;
+  if ((reserve || lostReserve) && distant) {
     const recruits = moving && gain > 0 ? Math.min(reserve, gain) : 0;
     const merging = recruits > 0 && elapsed < .9;
-    const companies = merging ? [reserve - recruits, recruits] : [reserve];
+    const companies = merging ? [reserve - recruits, recruits] : [reserve, elapsed < .9 ? lostReserve : 0];
     const flank = x < width / 2 ? 1 : -1;
     companies.forEach((strength, i) => {
       if (!strength) return;
-      const approach = i ? Math.max(0, 1 - elapsed / .9) : 0;
+      const approach = i ? (departing ? elapsed / .9 : Math.max(0, 1 - elapsed / .9)) : 0;
       const cx = x + flank * (62 + 63 * approach);
       const foot = base - lastRank.depth - (i ? 12 : 0) - 25 * approach;
       for (let k = -1; k <= 1; k++) {
@@ -203,13 +235,29 @@ export function drawTrainingSquad(
         ctx.drawImage(tile, cx + 9 * k - 6, foot - 14 + Math.sin(time * 10 + k), 12, 16);
       }
       ctx.font = 'bold 13px system-ui, sans-serif';
-      const text = '+' + strength;
+      const text = (departing && i ? '−' : '+') + strength;
       const w = Math.ceil(ctx.measureText(text).width) + 10;
       ctx.fillStyle = '#60462a'; ctx.fillRect(cx - 1, foot - 31, 2, 20);
-      ctx.fillStyle = i ? '#ffe095' : '#ccead7'; ctx.fillRect(cx - w / 2, foot - 40, w, 17);
+      ctx.fillStyle = i ? (departing ? '#ffc5b0' : '#ffe095') : '#ccead7'; ctx.fillRect(cx - w / 2, foot - 40, w, 17);
       ctx.fillStyle = '#25392e'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(text, cx, foot - 31);
     });
+  }
+  if (shieldFlash > 0) {
+    // The barrier breaks outward around the rank that held its ground.
+    const impact = 1 - shieldFlash / 1.25;
+    const rx = Math.min(halfSpan + 16, 138);
+    const ry = 25 + lastRank.depth * .5;
+    const centerY = base - ry + 2;
+    ctx.globalAlpha = Math.min(1, shieldFlash * 3);
+    for (const side of [-1, 1]) {
+      const angle = side < 0 ? Math.PI : 0;
+      const span = 1.35 - .80 * impact;
+      ctx.beginPath();
+      ctx.ellipse(x + side * impact * 14, centerY, rx, ry, 0, angle - span, angle + span);
+      ctx.strokeStyle = '#23668b'; ctx.lineWidth = 7; ctx.stroke();
+      ctx.strokeStyle = '#93f2ff'; ctx.lineWidth = 3.5; ctx.stroke();
+    }
   }
   ctx.restore();
 
@@ -227,7 +275,7 @@ export function drawTrainingSquad(
     const pill = Math.ceil(ctx.measureText(delta).width) + 12;
     const right = x + badgeWidth / 2 + 4;
     const left = right + pill <= width - 4 ? right : x - badgeWidth / 2 - pill - 4;
-    ctx.globalAlpha = Math.min(1, crossing.remaining * 3);
+    ctx.globalAlpha = Math.min(1, change.remaining * 3);
     ctx.fillStyle = gain >= 0 ? '#ffe4a0' : '#ffd7be';
     ctx.strokeStyle = gain >= 0 ? '#845910' : '#7b3628';
     ctx.beginPath(); ctx.roundRect(left, badgeY - 22, pill, 23, 7); ctx.fill(); ctx.stroke();
