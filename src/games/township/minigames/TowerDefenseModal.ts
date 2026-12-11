@@ -1,6 +1,6 @@
 import './treasury.css';
 import { createTreasuryBattlefield, raiderFootY } from './TreasuryBattlefield';
-import { RAIDER_ART } from './treasuryRoster';
+import { RAIDER_ART, raiderSkin } from './treasuryRoster';
 import { audio } from '../../../shared/audio';
 import { coinsInBags } from '../state/expeditions';
 import {
@@ -83,6 +83,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     </div>
   `;
 
+  const layoutEl = container.querySelector<HTMLElement>('.td-layout')!;
   const canvas = container.querySelector<HTMLCanvasElement>('#td-canvas')!;
   const drawBattlefield = createTreasuryBattlefield(canvas);
   const vaultEl = container.querySelector<HTMLElement>('#td-vault')!;
@@ -176,40 +177,45 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       startBtn.textContent = 'Připravit obranu';
       return;
     }
-    if (state.phase === 'won' && !awarded) {
-      awarded = true;
-      const rew = computeTdRewards(state);
-      const summary = opts.onWin(rew, state.vaultBags, state.maxVaultBags);
+    if (awarded) return;
+    awarded = true;
+    const won = state.phase === 'won';
+    const carrier = won ? null : state.lastEscapedCarrier;
+    let summary: string | void;
+    if (won) {
+      const rewards = computeTdRewards(state);
+      summary = opts.onWin(rewards, state.vaultBags, state.maxVaultBags)
+        ?? `+${rewards.coins} mincí · +${rewards.challengePoints} b.`;
       if (!raid) practiceRewardClaimed = true;
-      overlayEl.classList.remove('hidden');
-      overlayEl.innerHTML = `
-        <div class="m3-result win">
-          <div class="m3-result-crown">${defenseIcon('clan-cache')}</div>
-          <h4>Pokladnice ubráněna!</h4>
-          <div class="m3-result-pts" id="td-reward"></div>
-          <div class="modal-actions-row">
-            ${raid ? '' : '<button class="btn-primary m3-result-cta" id="td-replay">Hrát znovu ▶</button>'}
-            <button class="btn-secondary btn-sm" id="td-done">${raid ? 'Zpět k výpravám' : 'Zpět do města'}</button>
-          </div>
-        </div>
-      `;
-      overlayEl.querySelector('#td-reward')!.textContent = summary ?? `+${rew.coins} 🪙 • +${rew.challengePoints} 🏅`;
-    } else if (state.phase === 'lost') {
-      const summary = opts.onLoss?.();
-      overlayEl.classList.remove('hidden');
-      overlayEl.innerHTML = `
-        <div class="m3-result lose">
-          <div class="m3-result-crown">${defenseIcon('tusk-chief')}</div>
-          <h4>Obrana padla</h4>
-          <p class="m3-result-pts" id="td-loss"></p>
-          <div class="modal-actions-row">
-            ${raid ? '' : '<button class="btn-primary m3-result-cta" id="td-replay">Zkusit znovu ▶</button>'}
-            <button class="btn-secondary btn-sm" id="td-done">${raid ? 'Zpět k výpravám' : 'Zpět do města'}</button>
-          </div>
-        </div>
-      `;
-      overlayEl.querySelector('#td-loss')!.textContent = summary || 'Lupiči odnesli všech šest vaků. Zkus postavit věž mezi dvěma úseky stezky.';
+    } else {
+      summary = opts.onLoss?.() || 'Zkus postavit věž mezi dvěma úseky stezky.';
     }
+    const sacks = Array.from({ length: state.maxVaultBags }, (_, i) =>
+      i < state.vaultBags ? `<span class="kept">${defenseIcon('hide-sack')}</span>` : '<span></span>'
+    ).join('');
+    overlayEl.innerHTML = `
+      <div class="m3-result ${won ? 'win' : 'lose'}" role="dialog" aria-modal="true" aria-labelledby="td-result-title" aria-describedby="td-score">
+        <div class="m3-result-crown">
+          ${defenseIcon(carrier ? raiderSkin(carrier) : 'clan-cache')}
+          ${carrier ? defenseIcon('hide-sack') : ''}
+        </div>
+        <h4 id="td-result-title">${won ? 'Pokladnice ubráněna!' : 'Obrana padla'}</h4>
+        ${carrier ? `<p class="td-last-carrier">${RAIDER_ART[carrier.kind].single} unikl s posledním vakem.</p>` : ''}
+        <div class="td-score">
+          <div id="td-score">Ubráněné vaky <strong class="td-score-count">${state.vaultBags} / ${state.maxVaultBags}</strong></div>
+          <div class="td-score-sacks" aria-hidden="true">${sacks}</div>
+        </div>
+        <p class="m3-result-pts" id="${won ? 'td-reward' : 'td-loss'}"></p>
+        <div class="modal-actions-row">
+          ${raid ? '' : `<button class="btn-primary m3-result-cta" id="td-replay">${won ? 'Hrát znovu' : 'Zkusit znovu'}</button>`}
+          <button class="btn-secondary btn-sm" id="td-done">${raid ? 'Zpět k výpravám' : 'Zpět do města'}</button>
+        </div>
+      </div>
+    `;
+    overlayEl.querySelector('.m3-result-pts')!.textContent = summary;
+    layoutEl.inert = true;
+    overlayEl.classList.remove('hidden');
+    overlayEl.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     overlayEl.querySelector('#td-replay')?.addEventListener('click', () => {
       state = newDefense();
       started = false;
@@ -218,7 +224,11 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       startBtn.textContent = startLabel;
       awarded = false;
       overlayEl.classList.add('hidden');
+      layoutEl.inert = false;
       renderBar();
+      draw();
+      updateHint();
+      startBtn.focus({ preventScroll: true });
     });
     overlayEl.querySelector('#td-done')?.addEventListener('click', cleanupAndClose);
   };
@@ -263,6 +273,9 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       hint = `Vyber číslo u stezky a postav obranu.${rewardHint}`;
     } else if (state.wavePause > 0) {
       hint = `Další vlna: ${tdWave(state.wave + 1).hint}`;
+    } else if (state.phase === 'playing' && state.vaultBags === 0 && state.monkeys.filter(m => m.carryingGold).length === 1) {
+      hint = state.markUsed ? 'Poslední vak je na stezce. Dokud nosič neunikne, může ho obrana získat zpět.'
+        : 'Poslední vak je na stezce! Klepni na jeho nosiče, než unikne.';
     } else if (state.monkeys.some(m => m.carryingGold) && !state.markUsed) {
       hint = 'Klepni na nosiče s vakem. Věže v dosahu na něj zamíří.';
     } else {

@@ -156,6 +156,18 @@
 .td-raid .m3-result h4 { color: var(--ivory); font: 600 30px/1.15 Georgia, serif; }
 .td-raid .m3-result-pts { margin: 0; border: 0; background: none; color: #efcf97; font: 600 15px/1.4 system-ui, sans-serif; }
 .td-raid .m3-result-crown .td-raid-icon { width: 80px; height: 80px; }
+.td-raid .m3-result-overlay { position: fixed; overflow-y: auto; align-items: flex-start; }
+.td-raid .m3-result { margin-block: auto; }
+.td-raid .m3-result-crown { position: relative; }
+.td-raid .m3-result-crown .td-raid-icon + .td-raid-icon { position: absolute; right: -9px; bottom: 1px; width: 32px; height: 32px; }
+.td-raid .td-last-carrier { margin: -6px 0 0; color: #e6d9bb; font: 500 14px/1.35 system-ui, sans-serif; }
+.td-score { width: 100%; padding: 10px 0; border-block: 1px solid var(--line); }
+#td-score { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 15px; }
+.td-score-count { color: #ffda95; font: 700 24px/1 Georgia, serif; font-variant-numeric: tabular-nums; }
+.td-score-sacks { display: flex; justify-content: center; gap: 7px; margin-top: 8px; }
+.td-score-sacks span { display: grid; place-items: center; width: 26px; height: 26px; border: 1px dashed #aa9d7e; border-radius: 50%; }
+.td-score-sacks .kept { border: 1px solid #aa8758; background: #503e28; }
+.td-score-sacks img { width: 26px; height: 26px; }
 .td-raid .modal-actions-row { width: 100%; }
 .td-raid #td-done { border-color: var(--line); color: var(--ivory); background: #263d31; }
 

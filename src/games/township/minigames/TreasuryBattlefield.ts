@@ -1,5 +1,5 @@
 import { TD_PATH, TOWER_DEFS, TOWER_PADS, type TdMonkey, type TdState } from './TowerDefenseEngine';
-import { RAIDER_ART } from './treasuryRoster';
+import { RAIDER_ART, raiderSkin } from './treasuryRoster';
 
 const SPRITES = [
   ...Object.values(TOWER_DEFS).map(t => t.icon),
@@ -145,8 +145,8 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
       const moving = !(state.rescueLesson && m.carryingGold && !state.markUsed && m.x <= 77);
       const bob = moving ? Math.sin(time * (m.kind === 'runner' ? 16 : 11) + m.id) * .28 : 0;
       const foot = m.y + 2.4 + bob;
-      const { skins, size } = RAIDER_ART[m.kind];
-      sprite(skins[(m.appearance ?? 0) % skins.length], m.x, foot, size, facesLeft);
+      const { size } = RAIDER_ART[m.kind];
+      sprite(raiderSkin(m), m.x, foot, size, facesLeft);
       if (m.slowTimer > 0) {
         ctx.strokeStyle = '#9ed3c6';
         ctx.lineWidth = .38;

@@ -130,6 +130,7 @@ export interface TdState {
   spawnedByKind: Partial<Record<MonkeyKind, number>>;
   monkeysDefeated: number;
   bagsSaved: number;
+  lastEscapedCarrier: Pick<TdMonkey, 'kind' | 'appearance'> | null;
   markedId: number | null;
   markUsed: boolean;
   rescueLesson: boolean;
@@ -175,6 +176,7 @@ export function createTdState(maxWaves = 4): TdState {
     spawnedByKind: {},
     monkeysDefeated: 0,
     bagsSaved: 0,
+    lastEscapedCarrier: null,
     markedId: null,
     markUsed: false,
     rescueLesson: false,
@@ -370,6 +372,7 @@ export function tickTd(state: TdState, dt: number): void {
           }
         } else {
           if (m.segIdx === 0) {
+            state.lastEscapedCarrier = { kind: m.kind, appearance: m.appearance };
             escaped = true;
             break;
           }

@@ -1193,14 +1193,14 @@ export class TownshipApp {
             this.renderHud();
             audio.playLevelUp();
             const lost = this.state.bandits?.lastOutcome?.lostCoins ?? 0;
-            return saved === undefined ? 'Nájezd už byl vyřešen.' : `Vaky ${bags}/${total} · uchráněno ${saved} mincí · ztráta ${lost}.`;
+            return saved === undefined ? 'Nájezd už byl vyřešen.' : `Uchráněno ${saved} mincí · ztráta ${lost}.`;
           }
-          if (!claimDefensePracticeReward(this.state, rewards)) return `Vaky ${bags}/${total}. Odměnu za první úspěšný nácvik už máš.`;
+          if (!claimDefensePracticeReward(this.state, rewards)) return 'Odměnu za první úspěšný nácvik už máš.';
           this.saveState();
           this.renderHud();
           this.showToast(`🛡️ Pokladnice ubráněna! +${rewards.coins} 🪙 • +${rewards.challengePoints} 🏅`);
           audio.playLevelUp();
-          return `Vaky ${bags}/${total} · první výhra: +${rewards.coins} mincí a +${rewards.challengePoints} b.`;
+          return `Za první výhru získáváš ${rewards.coins} mincí a ${rewards.challengePoints} b.`;
         },
         onClose: raid ? () => this.openModal({ type: 'contracts' }) : () => this.closeModal(),
       });

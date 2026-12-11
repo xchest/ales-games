@@ -170,3 +170,22 @@ test('3. Completing all waves wins and awards coins + challengePoints', () => {
   assert.equal(rew.coins, 80 + 6 * 35 + 10 * 3);
   assert.equal(rew.challengePoints, 3);
 });
+
+test('The final sack can be recovered until its actual carrier reaches the entrance', () => {
+  const state = createTdState();
+  assert.ok(placeTower(state, 6, 'sling'));
+  let shield: typeof state.monkeys[number] | undefined;
+  for (let frame = 0; frame < 60 * 180 && state.phase === 'playing'; frame++) {
+    tickTd(state, 1 / 60);
+    const carriers = state.monkeys.filter(m => m.carryingGold);
+    if (state.vaultBags === 0 && carriers.length === 1 && carriers[0].kind === 'shield') {
+      shield = carriers[0];
+      assert.equal(state.phase, 'playing');
+    }
+  }
+  assert.ok(shield);
+  assert.equal(state.phase, 'lost');
+  assert.equal(state.wave, 3);
+  assert.deepEqual(state.lastEscapedCarrier, { kind: shield.kind, appearance: shield.appearance });
+  assert.equal(createTdState().lastEscapedCarrier, null);
+});
