@@ -174,7 +174,7 @@ function uniform(sprite: HTMLImageElement, guarding: boolean, style: Uniform, di
 
 export function drawTrainingSquad(
   ctx: CanvasRenderingContext2D, sprite: HTMLImageElement, x: number, ground: number,
-  count: number, time: number, guarding: boolean, change: TrainingFormationChange | null, shieldFlash: number,
+  count: number, time: number, guarding: boolean, change: TrainingFormationChange | null, shieldFlash: number, inMelee = false,
 ): void {
   const width = ctx.canvas.width;
   const stride = guarding ? .92 : 1.2;
@@ -300,7 +300,7 @@ export function drawTrainingSquad(
 
   const label = String(count);
   const badgeWidth = Math.max(37, label.length * 15 + 13);
-  const badgeY = base - lastRank.depth - lastRank.height - 4;
+  const badgeY = inMelee ? base + 3 : base - lastRank.depth - lastRank.height - 4;
   ctx.font = '900 22px system-ui, sans-serif';
   ctx.fillStyle = '#123d3a'; ctx.strokeStyle = '#b7e5cd'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.roundRect(x - badgeWidth / 2, badgeY - 23, badgeWidth, 25, 7); ctx.fill(); ctx.stroke();

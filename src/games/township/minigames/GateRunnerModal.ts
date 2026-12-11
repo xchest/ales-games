@@ -1186,6 +1186,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
                 en.x += (playerX - en.x) * Math.min(1, dt * 0.7);
               } else {
                 en.y = trainingBattleY;
+                // After a dodge the commander closes the lateral gap again,
+                // so the counterattack can hit and the duel cannot deadlock.
+                en.x += (playerX - en.x) * Math.min(1, dt * 1.6);
                 if (counterWindow > 0) {
                   counterWindow = Math.max(0, counterWindow - dt);
                   if (counterWindow === 0) updateStatusBar();
@@ -1520,9 +1523,15 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       ctx.restore();
     }
 
-    // Illustrated Enemies & Boss
+    // At melee range the commander steps in front of the back ranks.
+    let meleeCommander: EnemyWave | undefined;
     for (const en of enemies) {
       if (en.y < 36 || en.y > H + 50) continue;
+      if (!expedition && en.isBoss && en.y >= H - 245) meleeCommander = en;
+      else drawEnemy(en);
+    }
+
+    function drawEnemy(en: EnemyWave): void {
       const sprite = en.isBoss ? bossImg : en.trailBeast ? beastImg : enemyImg;
       const drawW = expedition ? (en.isBoss ? 134 : 80) : en.isBoss ? 86 : 52;
       const lunge = en.isBoss && chargeTrail > 0 ? Math.sin(Math.PI * chargeTrail / chargeTravelTime) : 0;
@@ -1561,25 +1570,28 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
       const markedCommander = showStandards && en.isBoss;
       const hpWidth = markedCommander ? 182 : en.isBoss ? 110 : 40;
+      const hpX = !expedition && en.isBoss
+        ? Math.max(hpWidth / 2 + 8, Math.min(W - hpWidth / 2 - 8, spriteX))
+        : en.x;
       const hpY = expedition ? en.y + (en.isBoss ? 30 : 15) : Math.max(26, spriteY - drawH + (en.isBoss ? 29 : 14) - 30);
       const hpText = en.isBoss ? `${Math.max(0, en.hp)} / ${en.maxHp}` : `${Math.max(0, en.hp)}`;
       if (markedCommander) {
-        drawWarStandard(ctx, en.x, hpY, hpWidth + 10, 28);
+        drawWarStandard(ctx, hpX, hpY, hpWidth + 10, 28);
       } else {
         ctx.fillStyle = '#101725ef';
         ctx.beginPath();
-        ctx.roundRect(en.x - hpWidth / 2 - 5, hpY, hpWidth + 10, 28, 7);
+        ctx.roundRect(hpX - hpWidth / 2 - 5, hpY, hpWidth + 10, 28, 7);
         ctx.fill();
       }
       ctx.fillStyle = '#ffffff';
       ctx.font = `700 ${en.isBoss ? 18 : 15}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(markedCommander ? `${trainingBossInCover && !trainingBossHasStruck ? 'V krytu' : 'Velitel'} · ${hpText}` : hpText, en.x, hpY + 10);
+      ctx.fillText(markedCommander ? `${trainingBossInCover && !trainingBossHasStruck ? 'V krytu' : 'Velitel'} · ${hpText}` : hpText, hpX, hpY + 10);
       ctx.fillStyle = '#39415a';
-      ctx.fillRect(en.x - hpWidth / 2, hpY + 21, hpWidth, 4);
+      ctx.fillRect(hpX - hpWidth / 2, hpY + 21, hpWidth, 4);
       ctx.fillStyle = counterWindow > 0 && en.isBoss ? '#b7eee0' : '#f1a697';
-      ctx.fillRect(en.x - hpWidth / 2, hpY + 21, hpWidth * Math.max(0, en.hp / en.maxHp), 4);
+      ctx.fillRect(hpX - hpWidth / 2, hpY + 21, hpWidth * Math.max(0, en.hp / en.maxHp), 4);
     }
 
     if (gameState === 'playing' && reinforcementX !== null && enemies.some(en => en.isBoss && en.hp > 0)) {
@@ -1649,7 +1661,10 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
 
     // Illustrated Blue Squad soldiers
-    if (!expedition) drawTrainingSquad(ctx, soldierImg, playerX, H, squad, t, mode === 'defense', formationChange, shieldFlash);
+    if (!expedition) {
+      drawTrainingSquad(ctx, soldierImg, playerX, H, squad, t, mode === 'defense', formationChange, shieldFlash, !!meleeCommander);
+      if (meleeCommander) drawEnemy(meleeCommander);
+    }
     const drawCount = expedition ? Math.min(9, squad) : 0;
     for (let i = 0; i < drawCount; i++) {
       const columns = 3;
