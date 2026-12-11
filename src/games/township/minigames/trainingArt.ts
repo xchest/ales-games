@@ -104,7 +104,10 @@ export interface TrainingFormationChange {
 }
 
 const TAU = Math.PI * 2;
-const MAX_INDIVIDUALS = 1200;
+// Past this point distant figures overlap into one unreadable mass. Keep the
+// exact strength in the badge and reserve company while bounding per-frame
+// canvas work on phones.
+const MAX_INDIVIDUALS = 180;
 type Rank = { first: number; capacity: number; gap: number; depth: number; height: number };
 const ranks: Rank[] = [];
 // Fixed places, filled from the middle out. Crossing a threshold never shrinks
