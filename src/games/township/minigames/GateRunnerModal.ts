@@ -785,9 +785,11 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       return;
     }
     footer.innerHTML = won
-      ? `<div class="m3-result win"><strong>Vlna ${opts.stage} dobyta!${bonusCoins > 0 ? ` (+${bonusCoins} ${coinIcon})` : ''}</strong><button class="btn-primary btn-sm" id="run-done">Zpět do města</button></div>`
+      ? `<div class="training-finish"><strong>V cíli · ${squad}</strong><p class="training-rewards"></p><button class="btn-primary btn-sm" id="run-done">Zpět do města</button></div>`
       : `<div class="m3-result lose"><strong>Jednotka padla!</strong><button class="btn-secondary btn-sm" id="run-retry">Zkusit znovu</button></div>`;
 
+    const rewards = footer.querySelector('.training-rewards');
+    if (rewards) rewards.textContent = victorySummary || `Vlna ${opts.stage} dobyta!`;
     footer.querySelector('#run-done')?.addEventListener('click', closeModal);
     footer.querySelector('#run-retry')?.addEventListener('click', restart);
   }

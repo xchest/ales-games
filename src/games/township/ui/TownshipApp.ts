@@ -1154,7 +1154,8 @@ export class TownshipApp {
             this.state.coins += bonusCoins;
             res.rewardSummary = `${res.rewardSummary ?? ''} +${bonusCoins} 🪙 bonus z tratě`.trim();
           }
-          this.handleActionResult(res, () => audio.playLevelUp());
+          this.handleActionResult({ ...res, rewardSummary: undefined }, () => audio.playLevelUp());
+          return res.rewardSummary;
         },
         onClose: contract ? backToContracts : () => this.closeModal(),
       });

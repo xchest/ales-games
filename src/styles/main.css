@@ -3910,6 +3910,26 @@ body,
 .training-runner .runner-pill { background: #19302c; color: #f9f1dc; }
 .training-runner .runner-squad { background: #24574e; }
 .training-runner .runner-steer { background: #233d36; border-color: #697f71; }
+.training-runner:has(#run-done) .runner-controls,
+.training-runner:has(#run-retry) .runner-controls { display: none; }
+.training-runner .training-finish {
+  display: grid;
+  gap: 5px;
+  padding: 8px 14px;
+  background: #19332c;
+  border: 1px solid #729884;
+  border-radius: 12px;
+  color: #fff3d4;
+}
+.training-finish > strong { font: 800 17px/1.2 system-ui, sans-serif; }
+.training-finish .training-rewards {
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #e8dfc7;
+  font: 600 13px/1.35 system-ui, sans-serif;
+}
+.training-finish button { min-height: 44px; }
 .training-record {
   width: min(100%, 440px);
   margin: 6px auto 0;
