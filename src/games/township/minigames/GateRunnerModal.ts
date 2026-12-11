@@ -1,5 +1,5 @@
 import { audio } from '../../../shared/audio';
-import { drawTrainingGate, drawTrainingSquad } from './trainingArt';
+import { drawTrainingGate, drawTrainingSquad, paintTrainingTrail, type TrainingCrossing } from './trainingArt';
 
 type WeaponType = 'basic' | 'spread' | 'rapid' | 'rocket';
 type RewardKind = 'spread' | 'rapid' | 'rocket' | 'shield' | 'freeze' | 'gold' | 'reinforce';
@@ -175,6 +175,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const chargeTravelTime = 0.32;
 
   const bullets: Bullet[] = [];
+  let crossing: TrainingCrossing | null = null;
+  let gatesPassed = 0;
   const gates: GateObj[] = [];
   const enemies: EnemyWave[] = [];
   const crates: SupplyCrate[] = [];
@@ -190,7 +192,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     return im;
   };
   const art = './minigames/';
-  const soldierImg = loadImg(expedition || !opts.soldierSprite ? `${art}hunter.webp` : `./sprites/${opts.soldierSprite}.png`);
+  const soldierImg = loadImg(expedition || !opts.soldierSprite || opts.soldierSprite === 'africa_hunter' ? `${art}hunter.webp` : `./sprites/${opts.soldierSprite}.png`);
   const enemyImg = loadImg(expedition || !opts.enemySprite ? `${art}bandit.webp` : `./sprites/${opts.enemySprite}.png`);
   const beastImg = loadImg(`${art}sabertooth.webp`);
   const bossImg = expedition ? (opts.missionName ? enemyImg : beastImg) : loadImg('./sprites/boss_red.png');
@@ -202,6 +204,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const coinImg = loadImg(`${art}coin.webp`);
   const coinIcon = `<img src="${art}coin.webp" class="minigame-coin" alt="mincí">`;
   const trainingTrail = expedition ? null : loadImg(`${art}training-trail.webp`);
+  let paintedTrail: HTMLCanvasElement | null = null;
   const crateImg = loadImg(`${art}chest.webp`);
   function addFloatingMsg(x: number, y: number, text: string, color = '#fef08a'): void {
     const duration = expedition ? 1.55 : 1.15;
@@ -260,6 +263,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   }
 
   function buildTrack(): void {
+    crossing = null;
+    gatesPassed = 0;
+    showGateRecord();
     gates.length = 0;
     enemies.length = 0;
     crates.length = 0;
@@ -429,6 +435,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       </div>
       <div class="runner-hud">
         <div class="runner-status-bar" id="run-status-bar"></div>
+        ${expedition ? '' : '<div class="training-record" aria-live="polite" aria-atomic="true" data-gate-row="0"></div>'}
         ${expedition ? '<div id="run-cue" class="runner-cue" role="status"></div>' : ''}
       </div>
       <div class="runner-stage">
@@ -485,6 +492,20 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   missionEdge.addColorStop(1, '#0000');
   const footer = container.querySelector<HTMLElement>('#run-footer')!;
   const statusBar = container.querySelector<HTMLElement>('#run-status-bar')!;
+  const record = container.querySelector<HTMLElement>('.training-record');
+  function showGateRecord(operation?: string): void {
+    if (!record) return;
+    record.dataset.gateRow = String(gatesPassed);
+    const heading = '<span>Brána ' + gatesPassed + ' / ' + gateRows + '</span>';
+    if (!crossing || !operation) {
+      delete record.dataset.tone;
+      record.innerHTML = heading + '<span class="gate-next">Před první branou</span>';
+      return;
+    }
+    const { before, after } = crossing;
+    record.dataset.tone = after >= before ? 'gain' : 'loss';
+    record.innerHTML = heading + `<span class="gate-equation"><span>${before}</span><b class="gate-op">${operation}</b><span aria-hidden="true">→</span><strong class="gate-total">${after}</strong></span>`;
+  }
   const stageEl = canvas.parentElement!;
   const cue = container.querySelector<HTMLElement>('#run-cue');
   const helpDialog = container.querySelector<HTMLDialogElement>('#run-help');
@@ -495,6 +516,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const heldPointers = new Map<number, number>();
   const expeditionHelp = footer.innerHTML;
   const trainingModal = container.querySelector<HTMLElement>('.training-runner');
+  if (trainingTrail) trainingModal?.style.setProperty('--training-landscape', `url("${trainingTrail.src}")`);
   container.querySelector('#run-start')?.addEventListener('click', (e) => {
     if (gameState !== 'ready') return;
     if (trainingModal) {
@@ -803,6 +825,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       return;
     }
 
+    if (crossing && crossing.remaining > 0) crossing.remaining = Math.max(0, crossing.remaining - dt);
     if (muzzleFlash > 0) muzzleFlash -= dt;
     if (shakeTimer > 0) shakeTimer -= dt;
     if (victoryPause > 0) {
@@ -1009,14 +1032,17 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
               audio.playChime();
               continue;
             }
+            const before = squad;
             if (g.op === 'add') squad += g.val;
             else if (g.op === 'mul') squad *= g.val;
             else if (g.op === 'sub') squad -= g.val;
             else if (g.op === 'div') squad = Math.floor(squad / g.val);
-            addFloatingMsg(playerX, H - 157, `${formatGate(g)} vojáků!`, g.op === 'add' || g.op === 'mul' ? '#4ade80' : '#fca5a5');
             if (g.op === 'add' || g.op === 'mul') audio.playChime();
             else audio.playError();
             squad = Math.max(0, squad);
+            crossing = { before, after: squad, remaining: 1.5 };
+            gatesPassed++;
+            showGateRecord(formatGate(g));
             updateStatusBar();
             if (squad === 0) {
               gameState = 'lost';
@@ -1144,7 +1170,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
   function drawTerrain(): void {
     if (trainingTrail?.complete && trainingTrail.naturalWidth) {
-      ctx.drawImage(trainingTrail, 0, 0, W, H);
+      paintedTrail ??= paintTrainingTrail(trainingTrail, W, H);
+      ctx.drawImage(paintedTrail, 0, 0);
     } else {
       ctx.fillStyle = '#b49867';
       ctx.fillRect(0, 0, W, H);
@@ -1251,7 +1278,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         continue;
       }
 
-      drawTrainingGate(ctx, gx, g.y, gw, prog, formatGate(g), g.op === 'add' || g.op === 'mul');
+      const approaching = g.y > H - 235 && (playerX < W / 2) === (g.side === 'left');
+      drawTrainingGate(ctx, gx, g.y, gw, prog, formatGate(g), g.op === 'add' || g.op === 'mul', approaching);
     }
 
     // Traps & explosive barrels
@@ -1433,7 +1461,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         ctx.beginPath();
         ctx.arc(b.x, b.y, 3, 0, Math.PI * 2);
         ctx.fill();
-      } else if (expedition) {
+      } else if (expedition || weapon === 'basic') {
         ctx.fillStyle = '#533922';
         ctx.fillRect(b.x - 1, b.y, 2, 15);
         ctx.fillStyle = '#fff0bd';
@@ -1472,7 +1500,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
 
     // Illustrated Blue Squad soldiers
-    if (!expedition) drawTrainingSquad(ctx, soldierImg, playerX, H, squad, t);
+    if (!expedition) drawTrainingSquad(ctx, soldierImg, playerX, H, squad, t, mode === 'defense', crossing);
     const drawCount = expedition ? Math.min(9, squad) : 0;
     for (let i = 0; i < drawCount; i++) {
       const columns = 3;

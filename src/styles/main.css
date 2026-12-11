@@ -4009,6 +4009,42 @@ body,
 .training-runner .runner-controls {
   grid-template-columns: minmax(52px, 1fr) 1.4fr minmax(52px, 1fr);
 }
+
+/* Training feedback stays above the trail even as the formation changes width. */
+.ts-modal.training-runner:not(.choosing-stance) {
+  background: linear-gradient(180deg, #102720f5, #122723da 58%, #101e1cf5), var(--training-landscape) center / cover !important;
+}
+.training-runner .runner-pill { background: #19302c; color: #f9f1dc; }
+.training-runner .runner-squad { background: #24574e; }
+.training-runner .runner-steer { background: #233d36; border-color: #697f71; }
+.training-record {
+  width: min(100%, 440px);
+  margin: 6px auto 0;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 39px;
+  padding: 4px 12px;
+  color: #f7f2dd;
+  background: #172f2bed;
+  border: 1px solid #536a58;
+  border-left: 4px solid #96aa8b;
+  border-radius: 6px;
+  font: 700 14px/1.1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.training-record[data-tone="gain"] { border-left-color: #8fe6c3; }
+.training-record[data-tone="loss"] { border-left-color: #ffaf92; }
+.training-record .gate-equation { display: flex; align-items: baseline; gap: 7px; color: #efe7d5; }
+.training-record .gate-op { color: #9ce8d3; }
+.training-record[data-tone="loss"] .gate-op { color: #ffb59b; }
+.training-record .gate-total { font-size: 23px; color: #fff5cf; }
+.training-record .gate-next { color: #ccdacb; font-size: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .training-record[data-tone] .gate-total { animation: training-gate-total .32s ease-out; }
+  @keyframes training-gate-total { from { transform: scale(1.16); } to { transform: scale(1); } }
+}
 .training-stance { align-self: center; text-align: center; font-weight: 750; }
 .training-brief { display: none; }
 .ts-modal.training-runner.choosing-stance {
