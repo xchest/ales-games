@@ -105,12 +105,7 @@ export interface TdProjectile {
   ttl: number;
 }
 
-export interface TdPopup {
-  x: number;
-  y: number;
-  text: string;
-  ttl: number;
-}
+export type TdPopup = TdPoint & { ttl: number } & ({ text: string } | { thief: MonkeyKind });
 
 export interface TdState {
   phase: 'playing' | 'won' | 'lost';
@@ -138,6 +133,17 @@ export interface TdState {
 }
 
 export const LONG_DEFENSE_WAVES = 20;
+
+export function lastBagCarrier(state: TdState): TdMonkey | undefined {
+  if (state.vaultBags !== 0 || state.phase !== 'playing') return;
+  let carrier: TdMonkey | undefined;
+  for (const raider of state.monkeys) {
+    if (!raider.carryingGold) continue;
+    if (carrier) return;
+    carrier = raider;
+  }
+  return carrier;
+}
 
 const WAVES: { hint: string; spacing: number; enemies: MonkeyKind[] }[] = [
   { hint: 'Modré šerpy mají běžci. Síť je zdrží v dostřelu prakovníků.', spacing: 0.78,
@@ -429,7 +435,7 @@ export function tickTd(state: TdState, dt: number): void {
               state.vaultBags--;
               m.carryingGold = true;
               m.segIdx = TD_PATH.length - 2;
-              state.popups.push({ x: m.x - 8, y: m.y - 4, text: 'Lupič sebral vak!', ttl: 1.4 });
+              state.popups.push({ x: m.x - 8, y: m.y - 4, thief: m.kind, ttl: 1.4 });
             } else {
               escaped = true;
               break;

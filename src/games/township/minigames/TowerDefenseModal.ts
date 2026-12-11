@@ -1,5 +1,5 @@
 import './treasury.css';
-import { createTreasuryBattlefield, raiderFootY } from './TreasuryBattlefield';
+import { createTreasuryBattlefield, LAST_BAG_MARKER_OFFSET, raiderFootY } from './TreasuryBattlefield';
 import { RAIDER_ART, raiderSkin } from './treasuryRoster';
 import { audio } from '../../../shared/audio';
 import { coinsInBags } from '../state/expeditions';
@@ -7,6 +7,7 @@ import {
   computeTdRewards,
   createRescueLesson,
   createTdState,
+  lastBagCarrier,
   LONG_DEFENSE_WAVES,
   markCarrier,
   placeTower,
@@ -276,6 +277,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
   };
 
   const updateHint = (): void => {
+    const carrier = lastBagCarrier(state);
     let hint: string;
     if (state.rescueLesson) {
       if (state.bagsSaved) hint = 'Cíl označen. Prakovníci získali vak zpět! Dalšího nosiče můžeš označit v příští vlně.';
@@ -291,9 +293,9 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       hint = `Před ${state.wave + 1}. vlnou můžeš stavět a vylepšovat. ${tdWave(state.wave + 1).hint}`;
     } else if (state.wavePause > 0) {
       hint = `Další vlna: ${tdWave(state.wave + 1).hint}`;
-    } else if (state.phase === 'playing' && state.vaultBags === 0 && state.monkeys.filter(m => m.carryingGold).length === 1) {
-      hint = state.markUsed ? 'Poslední vak je na stezce. Dokud nosič neunikne, může ho obrana získat zpět.'
-        : 'Poslední vak je na stezce! Klepni na jeho nosiče, než unikne.';
+    } else if (carrier) {
+      const action = state.markUsed ? 'Obrana ho ještě může získat zpět.' : 'Klepni na nosiče nebo na značku vaku.';
+      hint = `${RAIDER_ART[carrier.kind].single} nese poslední vak. ${action}`;
     } else if (state.monkeys.some(m => m.carryingGold) && !state.markUsed) {
       hint = 'Klepni na nosiče s vakem. Věže v dosahu na něj zamíří.';
     } else {
@@ -316,9 +318,15 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     if (started && !state.markUsed) {
       let nearest: TdMonkey | undefined;
       let radius = Math.max(6.5, 2450 / rect.width);
+      const lastCarrier = lastBagCarrier(state);
       for (const m of state.monkeys) {
-        const distance = Math.hypot(m.x - nx, raiderFootY(m, state.rescueLesson) - ny);
-        if (m.carryingGold && distance <= radius) {
+        if (!m.carryingGold) continue;
+        const dy = raiderFootY(m, state.rescueLesson) - ny;
+        let distance = Math.hypot(m.x - nx, dy);
+        if (m === lastCarrier) {
+          distance = Math.min(distance, Math.hypot(m.x - nx, dy + LAST_BAG_MARKER_OFFSET));
+        }
+        if (distance <= radius) {
           nearest = m;
           radius = distance;
         }

@@ -1,4 +1,4 @@
-import { TD_PATH, TOWER_DEFS, TOWER_PADS, type TdMonkey, type TdState } from './TowerDefenseEngine';
+import { lastBagCarrier, TD_PATH, TOWER_DEFS, TOWER_PADS, type TdMonkey, type TdState } from './TowerDefenseEngine';
 import { RAIDER_ART, raiderSkin } from './treasuryRoster';
 
 const SPRITES = [
@@ -7,6 +7,8 @@ const SPRITES = [
   'clan-cache', 'hide-sack', 'fieldstones',
 ];
 const TAU = Math.PI * 2;
+
+export const LAST_BAG_MARKER_OFFSET = 8.7;
 
 // Separate overlapping silhouettes without changing movement or tower range.
 export function raiderFootY(m: TdMonkey, lesson: boolean) {
@@ -184,7 +186,23 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
       ellipse(ctx, x, y, shot.kind === 'cannon' ? 1 : .45, shot.kind === 'cannon' ? .85 : .45, shot.kind === 'ice' ? '#c1aa75' : '#604935');
     }
     for (const pop of state.popups) {
-      label(ctx, pop.text, Math.min(83, Math.max(13, pop.x)), pop.y - 5, 2.85, '#fff0b0');
+      const text = 'thief' in pop ? `${RAIDER_ART[pop.thief].single} sebral vak!` : pop.text;
+      label(ctx, text, Math.min(83, Math.max(13, pop.x)), pop.y - 5, 2.85, '#fff0b0');
+    }
+
+    const carrier = lastBagCarrier(state);
+    if (carrier) {
+      const x = carrier.x;
+      const y = raiderFootY(carrier, state.rescueLesson) + LAST_BAG_MARKER_OFFSET;
+      ctx.fillStyle = '#fff0af';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 5);
+      ctx.lineTo(x + 1.8, y - 2);
+      ctx.lineTo(x - 1.8, y - 2);
+      ctx.fill();
+      ellipse(ctx, x, y, 3.3, 3.3, '#fff0af');
+      ellipse(ctx, x, y, 2.85, 2.85, '#392817');
+      sprite('hide-sack', x, y + 2.15, 4.5);
     }
   };
 }

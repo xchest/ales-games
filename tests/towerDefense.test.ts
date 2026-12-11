@@ -5,6 +5,7 @@ import {
   computeTdRewards,
   createRescueLesson,
   createTdState,
+  lastBagCarrier,
   markCarrier,
   LONG_DEFENSE_WAVES,
   placeTower,
@@ -249,15 +250,20 @@ test('The final sack can be recovered until its actual carrier reaches the entra
   const state = createTdState();
   assert.ok(placeTower(state, 6, 'sling'));
   let shield: typeof state.monkeys[number] | undefined;
+  let sawShieldTheft = false;
   for (let frame = 0; frame < 60 * 180 && state.phase === 'playing'; frame++) {
     tickTd(state, 1 / 60);
     const carriers = state.monkeys.filter(m => m.carryingGold);
+    const expected = state.phase === 'playing' && state.vaultBags === 0 && carriers.length === 1 ? carriers[0] : undefined;
+    assert.equal(lastBagCarrier(state), expected);
+    if (state.popups.some(p => 'thief' in p && p.thief === 'shield')) sawShieldTheft = true;
     if (state.vaultBags === 0 && carriers.length === 1 && carriers[0].kind === 'shield') {
       shield = carriers[0];
       assert.equal(state.phase, 'playing');
     }
   }
   assert.ok(shield);
+  assert.ok(sawShieldTheft);
   assert.equal(state.phase, 'lost');
   assert.equal(state.wave, 3);
   assert.deepEqual(state.lastEscapedCarrier, { kind: shield.kind, appearance: shield.appearance });
