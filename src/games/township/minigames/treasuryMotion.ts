@@ -1,5 +1,3 @@
-import type { TowerKind } from './TowerDefenseEngine';
-
 // A soft displacement around a joint in the painted silhouette, in fractions of the bitmap.
 // [centre X, centre Y, radius X, radius Y, horizontal travel, vertical travel].
 type Joint = readonly [number, number, number, number, number, number];
@@ -9,15 +7,6 @@ const WALK: Joint[] = [
   [.76, .83, .34, .27, .11, .045],
   [.52, .40, .49, .43, .037, -.018],
 ];
-
-const CAMP: Record<TowerKind, Joint[]> = {
-  sling: [[.48, .17, .30, .22, .12, -.065], [.64, .29, .22, .28, .035, .035]],
-  ice: [[.36, .51, .28, .32, .065, -.045], [.53, .59, .25, .26, .10, -.04]],
-  cannon: [[.28, .34, .25, .31, .05, -.04], [.54, .49, .29, .28, .035, -.095]],
-  spear: [[.65, .12, .43, .24, .13, -.035], [.34, .27, .31, .25, .075, -.025]],
-  ember: [[.43, .69, .25, .21, .095, -.055], [.31, .60, .23, .24, .045, -.025]],
-  drum: [[.64, .19, .23, .30, .04, .15], [.32, .51, .23, .23, -.035, -.095]],
-};
 
 type PoseCache = {
   source: ImageData;
@@ -49,13 +38,40 @@ function prepare(img: HTMLImageElement, joints: readonly Joint[]): PoseCache {
   return {source: ctx.getImageData(0, 0, width, height), displacement, frames: new Map([[0, canvas]])};
 }
 
-// Bake each pose once. Buildings and ground stay fixed outside the operator's joints.
+// Bake each walking pose once.
 const poses = new WeakMap<HTMLImageElement, PoseCache>();
-export function paintedPose(img: HTMLImageElement, motion: number, tower?: TowerKind): CanvasImageSource {
+type PaintedSprite = HTMLImageElement | HTMLCanvasElement;
+const hitMasks = new WeakMap<PaintedSprite, Map<string, HTMLCanvasElement>>();
+
+// Reuse the exact painted pose as an alpha mask, so a hit can light only the
+// struck silhouette instead of drawing a generic flash over nearby raiders.
+export function hitMask(source: PaintedSprite, tint: string): HTMLCanvasElement {
+  let tinted = hitMasks.get(source);
+  if (!tinted) {
+    tinted = new Map();
+    hitMasks.set(source, tinted);
+  }
+  const known = tinted.get(tint);
+  if (known) return known;
+  const width = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+  const height = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(source, 0, 0, width, height);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = tint;
+  ctx.fillRect(0, 0, width, height);
+  tinted.set(tint, canvas);
+  return canvas;
+}
+
+export function paintedPose(img: HTMLImageElement, motion: number): HTMLCanvasElement {
   const frame = Math.round(Math.max(-1, Math.min(1, motion)) * 4);
   let cache = poses.get(img);
   if (!cache) {
-    cache = prepare(img, tower ? CAMP[tower] : WALK);
+    cache = prepare(img, WALK);
     poses.set(img, cache);
   }
   const known = cache.frames.get(frame);

@@ -1,12 +1,11 @@
-import { lastBagCarrier, TD_PATH, towerRange, TOWER_DEFS, TOWER_PADS, type TdMonkey, type TdState } from './TowerDefenseEngine';
+import { lastBagCarrier, TD_PATH, towerRange, TOWER_PADS, type TdMonkey, type TdState } from './TowerDefenseEngine';
 import { defenseAssetUrl, RAIDER_ART, raiderSkin } from './treasuryRoster';
-import { paintedPose } from './treasuryMotion';
-import { createCrewRenderer, crewMuzzle, crewPivot } from './treasuryCrew';
+import { hitMask, paintedPose } from './treasuryMotion';
+import { createCrewRenderer, crewMuzzle, crewPivot, DRUM_ANGLE } from './treasuryCrew';
 import { drawContact, drawFlight } from './treasuryShots';
-import type { PlacedTower, TdPoint, TdProjectile, TowerKind } from './TowerDefenseEngine';
+import type { PlacedTower, TdPoint, TdProjectile } from './TowerDefenseEngine';
 
 const SPRITES = [
-  TOWER_DEFS.drum.icon,
   ...Object.values(RAIDER_ART).flatMap(role => [...role.skins]),
   'clan-cache', 'hide-sack', 'fieldstones',
 ];
@@ -23,7 +22,8 @@ export function raiderFootY(m: Pick<TdMonkey, 'id' | 'y'>, lesson: boolean) {
 
 type RaiderPosition = Pick<TdMonkey, 'id' | 'kind' | 'x' | 'y'>;
 function chest(m: RaiderPosition, lesson: boolean): TdPoint {
-  return { x: m.x, y: raiderFootY(m, lesson) + 2.4 - RAIDER_ART[m.kind].size * .5 };
+  const height = RAIDER_ART[m.kind].size;
+  return { x: m.x, y: raiderFootY(m, lesson) + 2.4 - height * (m.kind === 'runner' ? .38 : .5) };
 }
 
 function facingLeft(m: Pick<TdMonkey, 'x' | 'segIdx' | 'carryingGold'>) {
@@ -68,7 +68,8 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
   const crews = createCrewRenderer();
   let backgroundReady = false;
 
-  function sprite(name: string, x: number, feetY: number, size: number, flip = false, motion?: number, crew?: TowerKind) {
+  function sprite(name: string, x: number, feetY: number, size: number, flip = false, motion?: number,
+    tint?: { color: string; alpha: number }) {
     const img = sprites.get(name)!;
     if (!img.complete || !img.naturalWidth) return;
     const scale = size / Math.max(img.naturalWidth, img.naturalHeight);
@@ -77,8 +78,14 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
     ctx.save();
     ctx.translate(x, feetY);
     if (flip) ctx.scale(-1, 1);
-    const pose = motion !== undefined && !reducedMotion.matches ? paintedPose(img, motion, crew) : img;
+    const pose = motion !== undefined && !reducedMotion.matches ? paintedPose(img, motion) : img;
     ctx.drawImage(pose, -width / 2, -height, width, height);
+    if (tint && tint.alpha > 0) {
+      ctx.save();
+      ctx.globalAlpha *= tint.alpha;
+      ctx.drawImage(hitMask(pose, tint.color), -width / 2, -height, width, height);
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -177,13 +184,9 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
         const stroke = animate && beat >= 0 && beat < 1 ? Math.sin(beat * TAU) * (1 - beat) * 1.6 : 0;
         // The northern pad sits close to the map edge. Keep its operator in view.
         const campFeet = campFeetY(pad);
-        if (tower.kind === 'drum') {
-          sprite(TOWER_DEFS.drum.icon, pad.x, campFeet, CAMP_SIZE, false, stroke, tower.kind);
-        } else {
-          const angle = facing.get(tower) ?? -.25;
-          crews.drawBase(ctx, tower.kind, pad.x, campFeet, CAMP_SIZE);
-          crews.draw(ctx, tower.kind, pad.x, campFeet, CAMP_SIZE, angle, stroke);
-        }
+        const angle = tower.kind === 'drum' ? DRUM_ANGLE : facing.get(tower) ?? -.25;
+        crews.drawBase(ctx, tower.kind, pad.x, campFeet, CAMP_SIZE);
+        crews.draw(ctx, tower.kind, pad.x, campFeet, CAMP_SIZE, angle, stroke);
         if (animate && tower.kind === 'drum' && beat > 0 && beat < 1) {
           ctx.beginPath();
           ctx.ellipse(pad.x, campFeet - 3.6, 2.4 + 3 * beat, 1 + 1.2 * beat, 0, 0, TAU);
@@ -197,8 +200,50 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
       }
     }
 
-    const formation = [...state.monkeys].sort((a, b) => raiderFootY(a, state.rescueLesson) - raiderFootY(b, state.rescueLesson));
-    for (const m of formation) {
+    const activeHits = new Map<number, { alpha: number; primary: boolean }>();
+    const defeatedHits = new Map<number, {
+      monkey: TdProjectile['impactTargets'][number];
+      life: number;
+      primary: boolean;
+      strength: number;
+    }>();
+    for (const shot of state.projectiles) {
+      if (shot.phase !== 'impact') continue;
+      const life = Math.max(0, 1 - shot.impactAge / shot.impactDuration);
+      for (const hit of shot.impactTargets) {
+        const primary = hit.id === shot.targetId;
+        if (hit.defeated) {
+          const strength = life * (primary ? (animate ? .78 : .34) : (animate ? .45 : .22));
+          const previous = defeatedHits.get(hit.id);
+          if (!previous || strength > previous.strength) {
+            defeatedHits.set(hit.id, { monkey: hit, life, primary, strength });
+          }
+          continue;
+        }
+        if (!raiders.has(hit.id)) continue;
+        const alpha = life * (primary ? (animate ? .7 : .32) : (animate ? .4 : .2));
+        const previous = activeHits.get(hit.id);
+        if (!previous || alpha > previous.alpha) activeHits.set(hit.id, { alpha, primary });
+      }
+    }
+
+    const formation = [
+      ...state.monkeys.map(monkey => ({ monkey, defeatedHit: undefined })),
+      ...[...defeatedHits.values()]
+        .filter(defeatedHit => !raiders.has(defeatedHit.monkey.id))
+        .map(defeatedHit => ({ monkey: defeatedHit.monkey, defeatedHit })),
+    ].sort((a, b) => raiderFootY(a.monkey, state.rescueLesson) - raiderFootY(b.monkey, state.rescueLesson));
+    for (const { monkey: m, defeatedHit } of formation) {
+      if (defeatedHit) {
+        const step = time * (m.kind === 'runner' || m.kind === 'swarm' ? 13 : 9) + m.id * 2.4;
+        ctx.save();
+        ctx.globalAlpha = defeatedHit.life;
+        sprite(raiderSkin(m), m.x, raiderFootY(m, state.rescueLesson) + 2.4,
+          RAIDER_ART[m.kind].size, facingLeft(m), animate ? Math.sin(step) : 0,
+          { color: defeatedHit.primary ? '#ffd59a' : '#f3a064', alpha: defeatedHit.primary ? (animate ? .78 : .34) : (animate ? .45 : .22) });
+        ctx.restore();
+        continue;
+      }
       ctx.save();
       ctx.translate(0, raiderFootY(m, state.rescueLesson) - m.y);
       const facesLeft = facingLeft(m);
@@ -220,7 +265,9 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
       const walking = animate && moving;
       const foot = m.y + 2.4 - (walking ? Math.abs(Math.cos(step)) * .24 : 0);
       const { size } = RAIDER_ART[m.kind];
-      sprite(raiderSkin(m), m.x, foot, size, facesLeft, walking ? Math.sin(step) : 0);
+      const hit = activeHits.get(m.id);
+      const tint = hit ? { color: hit.primary ? '#ffd59a' : '#f3a064', alpha: hit.alpha } : undefined;
+      sprite(raiderSkin(m), m.x, foot, size, facesLeft, walking ? Math.sin(step) : 0, tint);
       if (m.slowTimer > 0) {
         ctx.strokeStyle = '#9ed3c6';
         ctx.lineWidth = .38;
@@ -256,12 +303,6 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
       for (const hit of shot.impactTargets) {
         const survivor = raiders.get(hit.id);
         if (!survivor && !hit.defeated) continue;
-        if (hit.defeated) {
-          ctx.save();
-          ctx.globalAlpha = life;
-          sprite(raiderSkin(hit), hit.x, raiderFootY(hit, state.rescueLesson) + 2.4, RAIDER_ART[hit.kind].size, facingLeft(hit));
-          ctx.restore();
-        }
         drawContact(ctx, kind, chest(survivor ?? hit, state.rescueLesson), life, hit.id === shot.targetId, !animate);
       }
     }

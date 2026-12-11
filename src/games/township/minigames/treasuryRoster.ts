@@ -16,5 +16,7 @@ export function raiderSkin(raider: Pick<TdMonkey, 'kind' | 'appearance'>) {
 
 const paintedRaiders = new Set<string>(Object.values(RAIDER_ART).flatMap(role => [...role.skins]));
 export function defenseAssetUrl(name: string) {
-  return `./defense/${name}.webp${paintedRaiders.has(name) ? '?art=clan2' : ''}`;
+  const towerArt = name.startsWith('crew/') || name.endsWith('-camp');
+  const revision = towerArt ? '?art=painted-clan3' : paintedRaiders.has(name) ? '?art=clan2' : '';
+  return `./defense/${name}.webp${revision}`;
 }
