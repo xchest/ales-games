@@ -50,10 +50,12 @@ function navigate(): void {
     activeTownship = null;
   }
 
-  if (hash === '#township' || hash === '#match3' || hash === '#runner' || hash === '#farmland' || hash === '#defense') {
+  if (hash === '#township' || hash === '#match3' || hash === '#runner' || hash === '#runner-3' || hash === '#farmland' || hash === '#defense') {
     const initialModal =
       hash === '#match3'
         ? 'match3'
+        : hash === '#runner-3'
+        ? 'runner-3'
         : hash === '#runner'
         ? 'runner'
         : hash === '#farmland'

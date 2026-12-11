@@ -120,7 +120,7 @@ type ActiveModal =
   | { type: 'market' }
   | { type: 'match3'; expedition?: boolean }
   | { type: 'contracts' }
-  | { type: 'runner'; expedition?: boolean; dispatch?: Dispatch }
+  | { type: 'runner'; expedition?: boolean; dispatch?: Dispatch; stage?: number }
   | { type: 'farmland' }
   | { type: 'defense'; raid?: { dueAt: number; loss: number; pressure: number } }
   | { type: 'era' }
@@ -162,7 +162,7 @@ export class TownshipApp {
   private modalEl!: HTMLElement;
   private toastEl!: HTMLElement;
 
-  constructor(root: HTMLElement, onBackToHub: () => void, initialModal?: 'match3' | 'runner' | 'farmland' | 'defense') {
+  constructor(root: HTMLElement, onBackToHub: () => void, initialModal?: 'match3' | 'runner' | 'runner-3' | 'farmland' | 'defense') {
     this.root = root;
     this.onBackToHub = onBackToHub;
     const loaded = loadLocalSave<TownshipState>(TOWNSHIP_SAVE_KEY, TOWNSHIP_SAVE_VERSION);
@@ -170,7 +170,7 @@ export class TownshipApp {
     tickTownship(this.state, Date.now());
     this.mount();
     this.updateBandits();
-    if (initialModal) this.modal = { type: initialModal };
+    if (initialModal) this.modal = initialModal === 'runner-3' ? { type: 'runner', stage: 3 } : { type: initialModal };
     this.renderHud();
     if (initialModal) {
       this.renderModal();
@@ -376,7 +376,7 @@ export class TownshipApp {
       const now = Date.now();
       tickTownship(this.state, now);
       this.updateBandits();
-      this.renderHud();
+      if (this.modal.type !== 'runner') this.renderHud();
       if (this.modal.type === 'factory' || this.modal.type === 'animal') {
         this.renderModal();
       } else if (this.modal.type === 'train' || this.modal.type === 'ship' || this.modal.type === 'helipad' || this.modal.type === 'fishing') {
@@ -393,8 +393,8 @@ export class TownshipApp {
 
     const loop = () => {
       this.rafId = requestAnimationFrame(loop);
-      // The defense board covers the town. Its independent economy timer keeps running.
-      if (this.modal.type === 'defense') return;
+      // Full-screen battles cover the town. Its economy timer continues independently.
+      if (this.modal.type === 'defense' || this.modal.type === 'runner') return;
       this.renderer.render(
         this.state,
         {
@@ -1114,10 +1114,11 @@ export class TownshipApp {
     } else if (this.modal.type === 'contracts') {
       this.renderContracts();
     } else if (this.modal.type === 'runner') {
-      const { expedition, dispatch } = this.modal;
+      const { expedition, dispatch, stage: linkedStage } = this.modal;
+      const freeTraining = linkedStage !== undefined && linkedStage !== this.state.runnerStage;
       const contract = dispatch?.contract;
       const backToContracts = () => this.openModal({ type: 'contracts' });
-      const era = getEra(expedition || contract ? 0 : this.state.eraIndex ?? 0);
+      const era = getEra(expedition || contract || freeTraining ? 0 : this.state.eraIndex ?? 0);
       this.disposeMinigame = openGateRunnerModal(this.modalEl, {
         expedition: expedition || !!contract,
         missionName: contract?.name,
@@ -1132,9 +1133,9 @@ export class TownshipApp {
           this.renderHud();
         },
         onContinue: contract ? backToContracts : () => this.continueExpedition(),
-        stage: contract?.tier ?? (expedition ? 1 : this.state.runnerStage),
+        stage: contract?.tier ?? linkedStage ?? (expedition ? 1 : this.state.runnerStage),
         eraName: era.name,
-        unitName: era.unitName,
+        unitName: freeTraining ? 'Volný trénink' : era.unitName,
         enemyName: contract?.enemy ?? era.enemyName,
         soldierSprite: era.spriteOverrides?.soldier,
         enemySprite: contract?.id === 'hideout' ? 'enemy_red' : era.spriteOverrides?.enemy,
@@ -1149,6 +1150,9 @@ export class TownshipApp {
             return `Oddíl přivezl ${contract.coins} mincí${supplies}. Čistý výdělek po mzdě ${contract.coins - contract.wages} mincí.`;
           }
           if (expedition) return this.advanceExpedition(1);
+          if (linkedStage !== undefined && linkedStage !== this.state.runnerStage) {
+            return 'Volný trénink dokončen. Pro odměny pokračuj ve výcviku ve městě.';
+          }
           const res = recordRunnerWin(this.state, Date.now(), Math.random, bonusCoins);
           this.saveState();
           this.renderHud();
