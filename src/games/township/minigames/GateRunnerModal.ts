@@ -127,7 +127,12 @@ export function expeditionTraining(power: number) {
 export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions): () => void {
   const expedition = opts.expedition;
   const W = 460;
-  const H = 560;
+  const narrowPortrait = !expedition && matchMedia('(max-width: 600px) and (orientation: portrait)').matches;
+  const H = narrowPortrait
+    ? Math.max(560, Math.min(720, Math.round(W * (innerHeight - 218) / Math.max(1, innerWidth - 18))))
+    : 560;
+  const horizonOffset = H - 560;
+  const bossEntryY = 135 + horizonOffset;
   const LANE_LEFT = 48;
   const LANE_RIGHT = W - 48;
 
@@ -150,10 +155,10 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const gateCrossingY = H - 82;
   const gateLockY = gateCrossingY - 64;
   const gateRows = 6 + Math.min(2, Math.floor(opts.stage / 2));
-  const firstGateY = 238;
+  const firstGateY = 238 + horizonOffset;
   const rowSpacing = 290;
   const bossStartY = firstGateY - gateRows * rowSpacing - 110;
-  const totalDistance = expedition ? 400 : 135 - bossStartY;
+  const totalDistance = expedition ? 400 : bossEntryY - bossStartY;
   let gameState: 'ready' | 'playing' | 'won' | 'lost' = 'ready';
   let expeditionRoute: GateObj['side'] | undefined;
   let rafId = 0;
@@ -180,6 +185,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   let trainingBossInArena = false;
   let trainingBossHasStruck = false;
   let trainingBossInCover = false;
+  let trainingContactFlash = 0;
+  let trainingContactOutcome: 'hit' | 'blocked' | 'dodge' | null = null;
   const guardianName = opts.missionName ? opts.enemyName : 'Strážce stezky';
   let victoryPause = 0;
   let victorySummary = '';
@@ -213,6 +220,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const bossImg = expedition
     ? (opts.missionName ? enemyImg : beastImg)
     : loadImg(opts.eraId === 'africa' ? './defense/tusk-chief.webp' : './sprites/boss_red.png');
+  let litTrainingBoss: HTMLCanvasElement | null = null;
   const trailImg = expedition ? loadImg(`${art}forest-trail.webp`) : null;
   const missionImg = opts.missionArt ? loadImg(opts.missionArt) : null;
   const routeHint = opts.missionName && opts.stage >= 2
@@ -314,6 +322,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     trainingBossInArena = false;
     trainingBossHasStruck = false;
     trainingBossInCover = false;
+    trainingContactFlash = 0;
+    trainingContactOutcome = null;
     victoryPause = 0;
 
     expeditionRoute = undefined;
@@ -512,6 +522,10 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   `;
 
   const canvas = container.querySelector<HTMLCanvasElement>('#run-canvas')!;
+  if (!expedition) {
+    canvas.style.setProperty('--trail-width', (100 * W / H) + 'cqb');
+    canvas.style.aspectRatio = W + ' / ' + H;
+  }
   const ctx = canvas.getContext('2d')!;
   const missionEdge = ctx.createLinearGradient(0, 0, 0, 250);
   missionEdge.addColorStop(0, '#000');
@@ -519,6 +533,20 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   missionEdge.addColorStop(1, '#0000');
   const footer = container.querySelector<HTMLElement>('#run-footer')!;
   const statusBar = container.querySelector<HTMLElement>('#run-status-bar')!;
+  if (!expedition) statusBar.innerHTML = `
+    <span class="runner-pill runner-squad"><strong></strong> v oddílu</span>
+    <span class="runner-pill" data-weapon></span>
+    <span class="runner-pill">Štít <span data-block></span><strong data-shield></strong><small data-freeze></small></span>
+    <span class="runner-pill runner-loot"><strong></strong> ${coinIcon}</span>
+    <span class="runner-pill runner-boss-cue" role="status"></span>`;
+  const stat = (selector: string) => statusBar.querySelector<HTMLElement>(selector);
+  const stats = !expedition ? {
+    squad: stat('.runner-squad strong')!, weapon: stat('[data-weapon]')!, shield: stat('[data-shield]')!,
+    block: stat('[data-block]')!, freeze: stat('[data-freeze]')!, loot: stat('.runner-loot strong')!, cue: stat('.runner-boss-cue')!,
+  } : null;
+  function showStat(node: HTMLElement, value: string) {
+    if (node.textContent !== value) node.textContent = value;
+  }
   const record = container.querySelector<HTMLElement>('.training-record');
   function showGateRecord(operation?: string, before = squad): void {
     if (!record) return;
@@ -578,20 +606,21 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       }
       return;
     }
-    const wLabel = weapon === 'basic' ? 'Kopí' : `${WEAPON_LABELS[weapon]} (${Math.ceil(weaponTimer)} s)`;
+    if (!stats) return;
+    const wLabel = weapon === 'basic' ? 'Kopí' : `${WEAPON_LABELS[weapon]} · ${Math.ceil(weaponTimer)} s`;
     const bossCue = chargeX !== null ? 'Velitel se napřahuje — UHNI!'
       : chargeTrail > 0 ? 'Velitel vyráží!'
       : counterWindow > 0 ? 'Velitel je odkrytý'
       : trainingBossInCover ? 'Velitel je v krytu · chystá výpad'
       : trainingBossInArena ? 'Velitel se blíží k oddílu'
       : '';
-    statusBar.innerHTML = `
-      <span class="runner-pill runner-squad"><strong>${squad}</strong> v oddílu</span>
-      <span class="runner-pill">${wLabel}</span>
-      <span class="runner-pill">Štít ${shieldFlash > 0 ? `${shield + 1} → ` : ''}<strong>${shield}</strong>${freezeTimer > 0 ? ` · Mrazení ${Math.ceil(freezeTimer)} s` : ''}</span>
-      <span class="runner-pill runner-loot"><strong>+${bonusCoins}</strong> ${coinIcon}</span>
-      ${bossCue ? `<span class="runner-pill runner-boss-cue">${bossCue}</span>` : ''}
-    `;
+    showStat(stats.squad, String(squad));
+    showStat(stats.weapon, wLabel);
+    showStat(stats.shield, String(shield));
+    showStat(stats.block, shieldFlash > 0 ? `${shield + 1} →` : '');
+    showStat(stats.freeze, freezeTimer > 0 ? `❄ ${Math.ceil(freezeTimer)} s` : '');
+    showStat(stats.loot, '+' + bonusCoins);
+    showStat(stats.cue, bossCue);
   }
 
   function cleanup(): void {
@@ -641,11 +670,13 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
 
-  let dragging = false;
+  let steeringPointer: number | null = null;
+  let touchBounds: DOMRect | null = null;
   function clearInput(): void {
     keys.clear();
     heldPointers.clear();
-    dragging = false;
+    steeringPointer = null;
+    touchBounds = null;
   }
   window.addEventListener('blur', clearInput);
 
@@ -664,21 +695,19 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   }
 
   canvas.addEventListener('pointerdown', (e) => {
-    dragging = true;
+    if (gameState !== 'playing' || steeringPointer !== null || e.button !== 0) return;
+    steeringPointer = e.pointerId;
+    touchBounds = canvas.getBoundingClientRect();
     canvas.setPointerCapture(e.pointerId);
-    const rect = canvas.getBoundingClientRect();
-    targetX = ((e.clientX - rect.left) / rect.width) * W;
+    targetX = ((e.clientX - touchBounds.left) / touchBounds.width) * W;
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    const rect = canvas.getBoundingClientRect();
-    targetX = ((e.clientX - rect.left) / rect.width) * W;
+    if (e.pointerId !== steeringPointer || !touchBounds) return;
+    targetX = ((e.clientX - touchBounds.left) / touchBounds.width) * W;
   });
-  canvas.addEventListener('pointerup', () => {
-    dragging = false;
+  canvas.addEventListener('lostpointercapture', (e) => {
+    if (e.pointerId === steeringPointer) { steeringPointer = null; touchBounds = null; }
   });
-
-  canvas.addEventListener('lostpointercapture', () => { dragging = false; });
 
   function gateDivider(g: GateObj, time: number): number {
     return W / 2 + (g.moving ? Math.sin(time * 1.4 + g.phase) * 14 : 0);
@@ -708,7 +737,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     return `÷${g.val}`;
   }
 
-  function damageSquad(loss: number, hitX: number, hitY: number): void {
+  function damageSquad(loss: number, hitX: number, hitY: number, bossImpact = false): void {
     if (gameState !== 'playing') return;
     if (shield > 0 && (!expedition || mode === 'defense')) {
       shield -= 1;
@@ -722,7 +751,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
     const before = squad;
     squad = Math.max(0, squad - loss);
-    if (!expedition) formationChange = { before, after: squad, remaining: 1.5 };
+    if (!expedition) formationChange = { before, after: squad, remaining: 1.5, impact: bossImpact };
     spawnParticles(playerX, H - 62, '#ef4444', 14, 4);
     if (expedition) addFloatingMsg(hitX, hitY - 12, `−${loss} lovci`, '#fca5a5');
     shakeTimer = expedition ? 0.08 : 0.22;
@@ -906,6 +935,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
 
     if (formationChange && formationChange.remaining > 0) formationChange.remaining = Math.max(0, formationChange.remaining - dt);
+    if (trainingContactFlash > 0) trainingContactFlash = Math.max(0, trainingContactFlash - dt);
     if (shieldFlash > 0) {
       shieldFlash = Math.max(0, shieldFlash - dt);
       if (!shieldFlash) updateStatusBar();
@@ -933,6 +963,8 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
 
     if (gameState === 'playing') {
+      const previousWeaponSecond = Math.ceil(weaponTimer);
+      const previousFreezeSecond = Math.ceil(freezeTimer);
       if (weaponTimer > 0) {
         weaponTimer -= dt;
         if (weaponTimer <= 0 && weapon !== 'basic') {
@@ -944,10 +976,11 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         freezeTimer = Math.max(0, freezeTimer - dt);
         if (freezeTimer === 0) updateStatusBar();
       }
+      if (!expedition && (previousWeaponSecond !== Math.ceil(weaponTimer) || previousFreezeSecond !== Math.ceil(freezeTimer))) updateStatusBar();
 
       const baseSpeed = expedition ? (mode === 'defense' ? 82 : 102) : mode === 'defense' ? 58 : 72;
       const speed = freezeTimer > 0 ? baseSpeed * 0.45 : baseSpeed;
-      const bossInArena = enemies.some((e) => e.isBoss && e.y >= 135);
+      const bossInArena = enemies.some((e) => e.isBoss && e.y >= bossEntryY);
       if (!bossInArena) {
         distance = Math.min(totalDistance, distance + speed * dt);
       }
@@ -956,7 +989,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       if (keys.has('d') || keys.has('arrowright')) targetX += 250 * dt;
       for (const direction of heldPointers.values()) targetX += direction * 250 * dt;
       targetX = Math.max(LANE_LEFT + 38, Math.min(LANE_RIGHT - 38, targetX));
-      playerX += (targetX - playerX) * Math.min(1, dt * 14);
+      playerX += (targetX - playerX) * (expedition ? Math.min(1, dt * 14) : -Math.expm1(-19 * dt));
 
       fireTimer += dt;
       let fireRate = Math.max(0.1, 0.25 - Math.min(0.12, squad * 0.004));
@@ -1168,7 +1201,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       for (let i = enemies.length - 1; i >= 0; i--) {
         const en = enemies[i];
         if (en.isBoss) {
-          if (en.y < 135) {
+          if (en.y < bossEntryY) {
             en.y += speed * dt;
           } else {
             if (expedition) {
@@ -1197,7 +1230,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
                   if (chargeX === null && chargeClock >= 0.9) {
                     chargeX = playerX;
                     chargeClock = 0;
-                    addFloatingMsg(chargeX, H - 144, 'UHNI Z ČERVENÉHO PRUHU!', '#ffd394');
+                    addFloatingMsg(W / 2, H * 0.39, 'UHNI Z ČERVENÉHO PRUHU!', '#ffd394');
                     updateStatusBar();
                   } else if (chargeX !== null && chargeClock >= chargeWarning) {
                     chargeTrailX = chargeX;
@@ -1276,15 +1309,18 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         const hit = Math.abs(playerX - chargeTrailX) <= chargeWidth;
         const blocked = !expedition && hit && shield > 0;
         if (!expedition) {
+          trainingContactFlash = 0.72;
+          trainingContactOutcome = hit ? (blocked ? 'blocked' : 'hit') : 'dodge';
           trainingBossHasStruck = true;
           trainingBossInCover = false;
         }
-        if (hit) damageSquad(Math.min(5, 3 + expeditionDepth), playerX, H - 115);
+        const beforeImpact = squad;
+        if (hit) damageSquad(Math.min(5, 3 + expeditionDepth), playerX, H - 115, !expedition);
         if (!expedition && gameState === 'playing') {
           addFloatingMsg(
-            playerX,
-            H - 132,
-            hit ? (blocked ? 'ŠTÍT ZACHYTIL ÚDER!' : 'ZÁSAH VELITELE!') : 'ÚHYB!',
+            W / 2,
+            H * 0.39,
+            hit ? (blocked ? 'ŠTÍT ZACHYTIL ÚDER!' : `ZTRÁTY · −${beforeImpact - squad}`) : 'ÚHYB!',
             blocked ? '#7dd3fc' : hit ? '#fca5a5' : '#86efac',
           );
         }
@@ -1531,12 +1567,26 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       else drawEnemy(en);
     }
 
+    function bossPose(en: EnemyWave) {
+      const progress = 1 - chargeTrail / chargeTravelTime;
+      let lunge = 0;
+      let step = 0;
+      if (expedition) {
+        if (chargeTrail > 0) lunge = Math.sin(Math.PI * progress);
+      } else if (chargeTrail > 0) {
+        lunge = 1 - (1 - progress) ** 2;
+        step = Math.sin(progress * Math.PI * 6) * 3 * (1 - progress * .45);
+      } else {
+        // Hold at the point of impact, then step back as the front rank counters.
+        lunge = Math.min(1, trainingContactFlash / .42);
+      }
+      return { x: en.x + (chargeTrailX - en.x) * lunge, y: en.y + (H - 117 - en.y) * lunge + step };
+    }
+
     function drawEnemy(en: EnemyWave): void {
       const sprite = en.isBoss ? bossImg : en.trailBeast ? beastImg : enemyImg;
       const drawW = expedition ? (en.isBoss ? 134 : 80) : en.isBoss ? 86 : 52;
-      const lunge = en.isBoss && chargeTrail > 0 ? Math.sin(Math.PI * chargeTrail / chargeTravelTime) : 0;
-      const spriteX = en.x + (chargeTrailX - en.x) * lunge;
-      const spriteY = en.y + (H - 117 - en.y) * lunge;
+      const { x: spriteX, y: spriteY } = en.isBoss ? bossPose(en) : en;
       if (expedition && !en.isBoss && gameState === 'playing' && en.y > H - 170) {
         ctx.fillStyle = '#bb483b58';
         ctx.strokeStyle = '#8e392a';
@@ -1563,8 +1613,21 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
           ctx.fill();
         }
         ctx.save();
-        if (en.flashUntil > now) ctx.filter = 'brightness(2)';
-        ctx.drawImage(sprite, spriteX - spriteW / 2, spriteY - drawH + (en.isBoss ? 29 : 14), spriteW, drawH);
+        const lit = en.flashUntil > now;
+        if (lit && en.isBoss && !expedition && !litTrainingBoss) {
+          const stamp = document.createElement('canvas');
+          stamp.width = Math.ceil(spriteW * 2);
+          stamp.height = Math.ceil(drawH * 2);
+          const brush = stamp.getContext('2d');
+          if (brush) {
+            brush.filter = 'brightness(2)';
+            brush.drawImage(sprite, 0, 0, stamp.width, stamp.height);
+            litTrainingBoss = stamp;
+          }
+        }
+        const litStamp = lit && en.isBoss && !expedition ? litTrainingBoss : null;
+        if (lit && !litStamp) ctx.filter = 'brightness(2)';
+        ctx.drawImage(litStamp || sprite, spriteX - spriteW / 2, spriteY - drawH + (en.isBoss ? 29 : 14), spriteW, drawH);
         ctx.restore();
       }
 
@@ -1662,8 +1725,47 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
     // Illustrated Blue Squad soldiers
     if (!expedition) {
-      drawTrainingSquad(ctx, soldierImg, playerX, H, squad, t, mode === 'defense', formationChange, shieldFlash, !!meleeCommander);
-      if (meleeCommander) drawEnemy(meleeCommander);
+      const counterElapsed = 3.2 - counterWindow;
+      const target = meleeCommander && counterWindow > 0 && counterElapsed <= 1.65 ? bossPose(meleeCommander) : null;
+      const counterattack = target && meleeCommander
+        ? {
+            targetX: target.x,
+            targetY: target.y,
+            progress: counterElapsed / 1.65,
+            hit: meleeCommander.flashUntil > now,
+          }
+        : null;
+      // Put the commander behind the spear tips during the brief rush. On a
+      // 390 px screen this keeps both individual attackers readable instead
+      // of burying them beneath the boss sprite in the crowded formation.
+      if (meleeCommander && counterattack) drawEnemy(meleeCommander);
+      drawTrainingSquad(
+        ctx, soldierImg, playerX, H, squad, t, mode === 'defense', formationChange,
+        shieldFlash, !!meleeCommander, counterattack,
+      );
+      if (meleeCommander && !counterattack) drawEnemy(meleeCommander);
+      if (trainingContactFlash > 0 && trainingContactOutcome) {
+        const progress = 1 - trainingContactFlash / 0.72;
+        const color = trainingContactOutcome === 'hit' ? '#ffb08d'
+          : trainingContactOutcome === 'blocked' ? '#8be8ff' : '#9df2b3';
+        const impactX = chargeTrailX;
+        const impactY = H - 91;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - progress);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 7 - progress * 4;
+        ctx.beginPath();
+        ctx.ellipse(impactX, impactY, 22 + progress * 62, 8 + progress * 21, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.lineCap = 'round';
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(impactX + side * (8 + progress * 8), impactY - 58 + progress * 12);
+          ctx.lineTo(impactX + side * (33 + progress * 34), impactY - 15 + progress * 7);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
     const drawCount = expedition ? Math.min(9, squad) : 0;
     for (let i = 0; i < drawCount; i++) {

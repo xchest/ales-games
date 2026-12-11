@@ -101,13 +101,23 @@ export interface TrainingFormationChange {
   before: number;
   after: number;
   remaining: number;
+  /** A real melee loss; rendered as fallen figures instead of a lane retreat. */
+  impact?: boolean;
+}
+
+export interface TrainingCounterattack {
+  targetX: number;
+  targetY: number;
+  /** 0 → leave the rank, 0.5 → spear contact, 1 → return. */
+  progress: number;
+  hit: boolean;
 }
 
 const TAU = Math.PI * 2;
 // Past this point distant figures overlap into one unreadable mass. Keep the
 // exact strength in the badge and reserve company while bounding per-frame
 // canvas work on phones.
-const MAX_INDIVIDUALS = 180;
+const MAX_INDIVIDUALS = 100;
 type Rank = { first: number; capacity: number; gap: number; depth: number; height: number };
 const ranks: Rank[] = [];
 // Fixed places, filled from the middle out. Crossing a threshold never shrinks
@@ -175,6 +185,7 @@ function uniform(sprite: HTMLImageElement, guarding: boolean, style: Uniform, di
 export function drawTrainingSquad(
   ctx: CanvasRenderingContext2D, sprite: HTMLImageElement, x: number, ground: number,
   count: number, time: number, guarding: boolean, change: TrainingFormationChange | null, shieldFlash: number, inMelee = false,
+  counterattack: TrainingCounterattack | null = null,
 ): void {
   const width = ctx.canvas.width;
   const stride = guarding ? .92 : 1.2;
@@ -182,10 +193,18 @@ export function drawTrainingSquad(
   const gain = change ? change.after - change.before : 0;
   const elapsed = moving ? 1 - change.remaining / 1.5 : 1;
   const departing = moving && gain < 0;
-  const lostFigures = departing ? Math.min(MAX_INDIVIDUALS, change.before) - Math.min(MAX_INDIVIDUALS, change.after) : 0;
-  const total = Math.min(MAX_INDIVIDUALS, count + lostFigures);
-  if (!total) return;
-  const last = ranks.findIndex(rank => rank.first + rank.capacity >= total);
+  const impactLoss = departing && change?.impact ? Math.min(5, -gain) : 0;
+  const attackerCount = counterattack && count > 0 ? Math.min(2, count) : 0;
+  const lostFigures = departing && !change?.impact
+    ? Math.min(MAX_INDIVIDUALS, change.before) - Math.min(MAX_INDIVIDUALS, change.after)
+    : 0;
+  // `count` is already the number of survivors. Attackers are living members
+  // temporarily taken from the ranks; fallen figures occupy separate slots.
+  const rankBudget = Math.max(0, MAX_INDIVIDUALS - impactLoss - attackerCount);
+  const formationLiving = Math.max(0, count - attackerCount);
+  const total = Math.min(rankBudget, formationLiving + lostFigures);
+  if (!total && !impactLoss && !attackerCount) return;
+  const last = ranks.findIndex(rank => rank.first + rank.capacity >= Math.max(1, total));
   const lastRank = ranks[last];
   const base = ground - 12;
   const regular = sprite.naturalWidth && sprite.naturalHeight ? uniform(sprite, guarding, 'regular') : null;
@@ -253,10 +272,93 @@ export function drawTrainingSquad(
     ctx.drawImage(figure.stamp, figure.x - figure.size * ratio / 2, figure.y - figure.size, figure.size * ratio, figure.size);
   }
   ctx.globalAlpha = 1;
+  // A commander impact must remain legible even when the exact squad is far
+  // above the individual render budget. Draw up to five truthful casualties
+  // over the surviving ranks; shield blocks and dodges never set `impact`.
+  if (impactLoss && regular) {
+    const fallen = uniform(sprite, guarding, 'loss');
+    const fall = Math.min(1, elapsed / .68);
+    const fade = elapsed > .82 ? Math.max(0, (1 - elapsed) / .18) : 1;
+    const size = 58;
+    const stampRatio = fallen.width / fallen.height;
+    for (let i = 0; i < impactLoss; i++) {
+      const side = i % 2 ? 1 : -1;
+      const lane = Math.floor(i / 2);
+      const startX = x + side * (13 + lane * 25);
+      const px = startX + side * (20 + lane * 5) * fall;
+      const py = base - 34 + (i % 3) * 5 + 24 * fall;
+      const angle = side * (.12 + 1.28 * fall);
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(px, py);
+      ctx.rotate(angle);
+      ctx.drawImage(fallen, -size * stampRatio / 2, -size / 2, size * stampRatio, size);
+      ctx.restore();
+    }
+  }
+  if (counterattack && attackerCount && regular) {
+    const phase = Math.max(0, Math.min(1, counterattack.progress));
+    // Rush, brace at the commander for a readable spear hit, then return.
+    // Holding contact also prevents the soldiers from visually snapping home
+    // on the same frame as the commander's HP feedback.
+    const rush = phase < .34
+      ? phase / .34
+      : phase < .72 ? 1 : Math.max(0, 1 - (phase - .72) / .28);
+    const contact = phase >= .3 && phase <= .75 ? 1 : 0;
+    const bodySize = 68;
+    const bodyRatio = regular.width / regular.height;
+    for (let i = 0; i < attackerCount; i++) {
+      const side = i ? 1 : -1;
+      const startX = x + side * 17;
+      const startY = base - 34 - i * 4;
+      const targetX = counterattack.targetX + side * 18;
+      const targetY = counterattack.targetY + 27;
+      const px = startX + (targetX - startX) * rush * .82;
+      const py = startY + (targetY - startY) * rush * .82;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate((targetX - startX) * .0014 * rush);
+      ctx.drawImage(regular, -bodySize * bodyRatio / 2, -bodySize, bodySize * bodyRatio, bodySize);
+      const spearTipX = (targetX - px) * .86;
+      const spearTipY = (targetY - py) * .86 - bodySize * .42;
+      ctx.strokeStyle = '#573a20';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(side * 4, -bodySize * .52);
+      ctx.lineTo(spearTipX, spearTipY);
+      ctx.stroke();
+      ctx.fillStyle = '#fff0bd';
+      ctx.beginPath();
+      ctx.moveTo(spearTipX, spearTipY - 7);
+      ctx.lineTo(spearTipX - 4, spearTipY + 2);
+      ctx.lineTo(spearTipX + 4, spearTipY + 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    if (counterattack.hit && contact > 0) {
+      ctx.save();
+      ctx.translate(counterattack.targetX, counterattack.targetY + 10);
+      ctx.globalAlpha = contact;
+      ctx.strokeStyle = '#fff0a8';
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 6; i++) {
+        const angle = i * TAU / 6;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(angle) * 8, Math.sin(angle) * 8);
+        ctx.lineTo(Math.cos(angle) * 23, Math.sin(angle) * 23);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
   // Beyond the individual draw budget a standard carries the remaining soldiers.
   // An incoming reserve company marches in with its own strength before merging.
-  const reserve = Math.max(0, count - MAX_INDIVIDUALS);
-  const lostReserve = departing ? Math.max(0, change.before - MAX_INDIVIDUALS) - Math.max(0, change.after - MAX_INDIVIDUALS) : 0;
+  const liveSlots = Math.max(0, MAX_INDIVIDUALS - impactLoss);
+  const reserve = Math.max(0, count - liveSlots);
+  const lostReserve = departing && !change?.impact
+    ? Math.max(0, change.before - MAX_INDIVIDUALS) - Math.max(0, change.after - MAX_INDIVIDUALS)
+    : 0;
   if ((reserve || lostReserve) && distant) {
     const recruits = moving && gain > 0 ? Math.min(reserve, gain) : 0;
     const merging = recruits > 0 && elapsed < .9;
@@ -267,10 +369,6 @@ export function drawTrainingSquad(
       const approach = i ? (departing ? elapsed / .9 : Math.max(0, 1 - elapsed / .9)) : 0;
       const cx = x + flank * (62 + 63 * approach);
       const foot = base - lastRank.depth - (i ? 12 : 0) - 25 * approach;
-      for (let k = -1; k <= 1; k++) {
-        const tile = i && distantHighlight ? distantHighlight : distant;
-        ctx.drawImage(tile, cx + 9 * k - 6, foot - 14 + Math.sin(time * 10 + k), 12, 16);
-      }
       ctx.font = 'bold 13px system-ui, sans-serif';
       const text = (departing && i ? '−' : '+') + strength;
       const w = Math.ceil(ctx.measureText(text).width) + 10;
