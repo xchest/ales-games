@@ -1134,6 +1134,7 @@ export class TownshipApp {
         },
         onContinue: contract ? backToContracts : () => this.continueExpedition(),
         stage: contract?.tier ?? linkedStage ?? (expedition ? 1 : this.state.runnerStage),
+        eraId: era.id,
         eraName: era.name,
         unitName: freeTraining ? 'Volný trénink' : era.unitName,
         enemyName: contract?.enemy ?? era.enemyName,

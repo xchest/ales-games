@@ -87,6 +87,7 @@ export interface RunnerOptions {
   onLoss?: () => void;
   onContinue?: () => void;
   stage: number;
+  eraId?: string;
   eraName: string;
   unitName: string;
   enemyName: string;
@@ -176,6 +177,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   let chargeTrailX = 0;
   let counterWindow = 0;
   let guardianInArena = false;
+  let trainingBossInArena = false;
+  let trainingBossHasStruck = false;
+  let trainingBossInCover = false;
   const guardianName = opts.missionName ? opts.enemyName : 'Strážce stezky';
   let victoryPause = 0;
   let victorySummary = '';
@@ -206,7 +210,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   const soldierImg = loadImg(expedition || !opts.soldierSprite || opts.soldierSprite === 'africa_hunter' ? `${art}hunter.webp` : `./sprites/${opts.soldierSprite}.png`);
   const enemyImg = loadImg(expedition || !opts.enemySprite ? `${art}bandit.webp` : `./sprites/${opts.enemySprite}.png`);
   const beastImg = loadImg(`${art}sabertooth.webp`);
-  const bossImg = expedition ? (opts.missionName ? enemyImg : beastImg) : loadImg('./sprites/boss_red.png');
+  const bossImg = expedition
+    ? (opts.missionName ? enemyImg : beastImg)
+    : loadImg(opts.eraId === 'africa' ? './defense/tusk-chief.webp' : './sprites/boss_red.png');
   const trailImg = expedition ? loadImg(`${art}forest-trail.webp`) : null;
   const missionImg = opts.missionArt ? loadImg(opts.missionArt) : null;
   const routeHint = opts.missionName && opts.stage >= 2
@@ -305,6 +311,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     chargeTrailX = 0;
     counterWindow = 0;
     guardianInArena = false;
+    trainingBossInArena = false;
+    trainingBossHasStruck = false;
+    trainingBossInCover = false;
     victoryPause = 0;
 
     expeditionRoute = undefined;
@@ -570,11 +579,18 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       return;
     }
     const wLabel = weapon === 'basic' ? 'Kopí' : `${WEAPON_LABELS[weapon]} (${Math.ceil(weaponTimer)} s)`;
+    const bossCue = chargeX !== null ? 'Velitel se napřahuje — UHNI!'
+      : chargeTrail > 0 ? 'Velitel vyráží!'
+      : counterWindow > 0 ? 'Velitel je odkrytý'
+      : trainingBossInCover ? 'Velitel je v krytu · chystá výpad'
+      : trainingBossInArena ? 'Velitel se blíží k oddílu'
+      : '';
     statusBar.innerHTML = `
       <span class="runner-pill runner-squad"><strong>${squad}</strong> v oddílu</span>
       <span class="runner-pill">${wLabel}</span>
       <span class="runner-pill">Štít ${shieldFlash > 0 ? `${shield + 1} → ` : ''}<strong>${shield}</strong>${freezeTimer > 0 ? ` · Mrazení ${Math.ceil(freezeTimer)} s` : ''}</span>
       <span class="runner-pill runner-loot"><strong>+${bonusCoins}</strong> ${coinIcon}</span>
+      ${bossCue ? `<span class="runner-pill runner-boss-cue">${bossCue}</span>` : ''}
     `;
   }
 
@@ -721,6 +737,24 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     }
   }
 
+  function damageEnemy(en: EnemyWave, damage: number): void {
+    const nextHp = en.hp - damage;
+    // The training commander must physically reach the formation and complete
+    // one telegraphed strike. A strong squad still earns the advantage by
+    // reducing him to this reserve and finishing him quickly after contact.
+    if (!expedition && en.isBoss && !trainingBossHasStruck) {
+      const reserveHp = Math.ceil(en.maxHp * 0.35);
+      if (!trainingBossInCover && nextHp <= reserveHp) {
+        trainingBossInCover = true;
+        addFloatingMsg(en.x, en.y + 42, 'V KRYTU · CHYSTÁ VÝPAD', '#f7d897');
+        updateStatusBar();
+      }
+      en.hp = Math.max(reserveHp, nextHp);
+      return;
+    }
+    en.hp = nextHp;
+  }
+
   function triggerBarrelExplosion(bx: number, by: number): void {
     const radius = 120;
     const dmg = 12 + opts.stage * 6;
@@ -733,7 +767,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     for (let eIdx = enemies.length - 1; eIdx >= 0; eIdx--) {
       const en = enemies[eIdx];
       if (Math.hypot(en.x - bx, en.y - by) <= radius) {
-        en.hp -= dmg;
+        damageEnemy(en, dmg);
         en.flashUntil = performance.now() + 90;
         if (en.hp <= 0) {
           const wasBoss = en.isBoss;
@@ -753,7 +787,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     for (let eIdx = enemies.length - 1; eIdx >= 0; eIdx--) {
       const en = enemies[eIdx];
       if (Math.hypot(en.x - rx, en.y - ry) <= radius) {
-        en.hp -= 2;
+        damageEnemy(en, 2);
         en.flashUntil = now + 70;
         if (en.hp <= 0) {
           const wasBoss = en.isBoss;
@@ -1039,7 +1073,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
               bullets.splice(i, 1);
               break;
             }
-            en.hp -= expedition ? spearDamage : b.isRocket ? 3 : 1;
+            damageEnemy(en, expedition ? spearDamage : b.isRocket ? 3 : 1);
             en.flashUntil = now + 70;
             spawnParticles(b.x, b.y, '#fde047', 4, 3);
             if (b.isRocket) triggerRocketSplash(b.x, b.y, now);
@@ -1137,8 +1171,41 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
           if (en.y < 135) {
             en.y += speed * dt;
           } else {
-            en.y = 135;
-            en.x = expedition ? W / 2 : commanderX(t);
+            if (expedition) {
+              en.y = 135;
+              en.x = W / 2;
+            } else {
+              const trainingBattleY = H - 170;
+              if (!trainingBossInArena) {
+                trainingBossInArena = true;
+                addFloatingMsg(en.x, en.y + 48, 'VELITEL JDE DO BOJE', '#ffd394');
+                updateStatusBar();
+              }
+              if (en.y < trainingBattleY) {
+                en.y = Math.min(trainingBattleY, en.y + speed * 0.72 * dt);
+                en.x += (playerX - en.x) * Math.min(1, dt * 0.7);
+              } else {
+                en.y = trainingBattleY;
+                if (counterWindow > 0) {
+                  counterWindow = Math.max(0, counterWindow - dt);
+                  if (counterWindow === 0) updateStatusBar();
+                } else if (chargeTrail <= 0) {
+                  chargeClock += dt;
+                  if (chargeX === null && chargeClock >= 0.9) {
+                    chargeX = playerX;
+                    chargeClock = 0;
+                    addFloatingMsg(chargeX, H - 144, 'UHNI Z ČERVENÉHO PRUHU!', '#ffd394');
+                    updateStatusBar();
+                  } else if (chargeX !== null && chargeClock >= chargeWarning) {
+                    chargeTrailX = chargeX;
+                    chargeTrail = chargeTravelTime;
+                    chargeX = null;
+                    chargeClock = 0;
+                    updateStatusBar();
+                  }
+                }
+              }
+            }
             if (expedition && gameState === 'playing') {
               if (!guardianInArena) {
                 guardianInArena = true;
@@ -1204,7 +1271,20 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       chargeTrail = Math.max(0, chargeTrail - dt);
       if (chargeTrail === 0 && gameState === 'playing') {
         const hit = Math.abs(playerX - chargeTrailX) <= chargeWidth;
+        const blocked = !expedition && hit && shield > 0;
+        if (!expedition) {
+          trainingBossHasStruck = true;
+          trainingBossInCover = false;
+        }
         if (hit) damageSquad(Math.min(5, 3 + expeditionDepth), playerX, H - 115);
+        if (!expedition && gameState === 'playing') {
+          addFloatingMsg(
+            playerX,
+            H - 132,
+            hit ? (blocked ? 'ŠTÍT ZACHYTIL ÚDER!' : 'ZÁSAH VELITELE!') : 'ÚHYB!',
+            blocked ? '#7dd3fc' : hit ? '#fca5a5' : '#86efac',
+          );
+        }
         if (gameState === 'playing') {
           counterWindow = 3.2 - (opts.missionName ? 0.35 * expeditionDepth : 0);
           updateStatusBar();
@@ -1495,7 +1575,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       ctx.font = `700 ${en.isBoss ? 18 : 15}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(markedCommander ? `Velitel · ${hpText}` : hpText, en.x, hpY + 10);
+      ctx.fillText(markedCommander ? `${trainingBossInCover && !trainingBossHasStruck ? 'V krytu' : 'Velitel'} · ${hpText}` : hpText, en.x, hpY + 10);
       ctx.fillStyle = '#39415a';
       ctx.fillRect(en.x - hpWidth / 2, hpY + 21, hpWidth, 4);
       ctx.fillStyle = counterWindow > 0 && en.isBoss ? '#b7eee0' : '#f1a697';
