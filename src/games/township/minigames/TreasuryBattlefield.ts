@@ -1,8 +1,17 @@
-import { TD_PATH, TOWER_DEFS, TOWER_PADS, type TdState } from './TowerDefenseEngine';
+import { TD_PATH, TOWER_DEFS, TOWER_PADS, type TdMonkey, type TdState } from './TowerDefenseEngine';
+import { RAIDER_ART } from './treasuryRoster';
 
-const SPRITES = ['sling', 'ice', 'cannon', 'chest', 'bandit', 'scout', 'brute', 'sack', 'foundation'] as const;
-type Sprite = typeof SPRITES[number];
+const SPRITES = [
+  ...Object.values(TOWER_DEFS).map(t => t.icon),
+  ...Object.values(RAIDER_ART).flatMap(role => [...role.skins]),
+  'clan-cache', 'hide-sack', 'fieldstones',
+];
 const TAU = Math.PI * 2;
+
+// Separate overlapping silhouettes without changing movement or tower range.
+export function raiderFootY(m: TdMonkey, lesson: boolean) {
+  return m.y + (lesson ? 0 : (m.id % 3 - 1) * 1.15);
+}
 
 function loadImage(name: string): HTMLImageElement {
   const img = new Image();
@@ -31,12 +40,12 @@ function label(ctx: CanvasRenderingContext2D, value: string, x: number, y: numbe
 
 export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!;
-  const terrain = loadImage('woodland');
-  const sprites = new Map<Sprite, HTMLImageElement>(SPRITES.map(name => [name, loadImage(name)]));
+  const terrain = loadImage('mammoth-trail');
+  const sprites = new Map(SPRITES.map(name => [name, loadImage(name)]));
   const backdrop = document.createElement('canvas');
   let backgroundReady = false;
 
-  function sprite(name: Sprite, x: number, feetY: number, size: number, flip = false) {
+  function sprite(name: string, x: number, feetY: number, size: number, flip = false) {
     const img = sprites.get(name)!;
     if (!img.complete || !img.naturalWidth) return;
     const scale = size / Math.max(img.naturalWidth, img.naturalHeight);
@@ -78,7 +87,7 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
     paintMap();
     const end = TD_PATH[TD_PATH.length - 1];
     ellipse(ctx, end.x + .7, end.y + 2.4, 5.3, 1.45, '#47341b66');
-    sprite('chest', end.x, end.y + 2.8, 11);
+    sprite('clan-cache', end.x, end.y + 3.2, 13);
 
     for (const pad of TOWER_PADS) {
       const tower = state.towers.find(t => t.padId === pad.id);
@@ -104,16 +113,20 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
         ctx.lineWidth = .55;
         ctx.stroke();
       }
-      sprite('foundation', pad.x, pad.y + 2.85, 8.8);
+      sprite('fieldstones', pad.x, pad.y + 2.85, 8.8);
       if (tower) {
-        sprite(tower.kind, pad.x, pad.y + 1.4, 13);
+        sprite(TOWER_DEFS[tower.kind].icon, pad.x, pad.y + 1.6, 14.3);
         if (tower.level > 1) label(ctx, tower.level === 2 ? 'Ⅱ' : 'Ⅲ', pad.x, pad.y + 2, 2.4, '#ffe29c');
       } else {
         label(ctx, String(pad.id + 1), pad.x, pad.y + .1, 3.8, active ? '#fff1be' : '#f6e8cb');
       }
     }
 
-    for (const m of state.monkeys) {
+    ctx.imageSmoothingQuality = 'high';
+    const formation = [...state.monkeys].sort((a, b) => raiderFootY(a, state.rescueLesson) - raiderFootY(b, state.rescueLesson));
+    for (const m of formation) {
+      ctx.save();
+      ctx.translate(0, raiderFootY(m, state.rescueLesson) - m.y);
       const goal = TD_PATH[m.segIdx];
       const facesLeft = goal && (goal.x === m.x ? m.carryingGold : goal.x < m.x);
       const marked = state.markedId === m.id;
@@ -128,19 +141,32 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
           ctx.stroke();
         }
       }
-      ellipse(ctx, m.x + .4, m.y + 2.2, 2.8, .82, m.slowTimer ? '#9aebffcf' : '#34271c70');
+      ellipse(ctx, m.x + .4, m.y + 2.2, 2.8, .82, '#34271c70');
       const moving = !(state.rescueLesson && m.carryingGold && !state.markUsed && m.x <= 77);
       const bob = moving ? Math.sin(time * (m.kind === 'runner' ? 16 : 11) + m.id) * .28 : 0;
       const foot = m.y + 2.4 + bob;
-      const size = m.kind === 'gorilla' ? 11 : m.kind === 'runner' ? 8.6 : 8;
-      sprite(m.kind === 'gorilla' ? 'brute' : m.kind === 'runner' ? 'scout' : 'bandit', m.x, foot, size, facesLeft);
-      if (m.carryingGold) sprite('sack', m.x + (facesLeft ? 2.6 : -2.6), foot - 1.4, 4.8);
+      const { skins, size } = RAIDER_ART[m.kind];
+      sprite(skins[(m.appearance ?? 0) % skins.length], m.x, foot, size, facesLeft);
+      if (m.slowTimer > 0) {
+        ctx.strokeStyle = '#9ed3c6';
+        ctx.lineWidth = .38;
+        ctx.beginPath();
+        for (const offset of [-1.6, 0, 1.6]) {
+          ctx.moveTo(m.x + offset - 1.3, foot - 3.7);
+          ctx.lineTo(m.x + offset + 1.3, foot - .7);
+          ctx.moveTo(m.x + offset + 1.3, foot - 3.7);
+          ctx.lineTo(m.x + offset - 1.3, foot - .7);
+        }
+        ctx.stroke();
+      }
+      if (m.carryingGold) sprite('hide-sack', m.x + (facesLeft ? 2.9 : -2.9), foot - 1.1, 5);
       if (m.hp < m.maxHp) {
         ctx.fillStyle = '#322d22';
         ctx.fillRect(m.x - 2.7, foot - size - 1.25, 5.4, .8);
         ctx.fillStyle = m.slowTimer ? '#a9effa' : '#f6c777';
         ctx.fillRect(m.x - 2.5, foot - size - 1.1, 5 * Math.max(0, m.hp / m.maxHp), .45);
       }
+      ctx.restore();
     }
 
     for (const shot of state.projectiles) {
@@ -152,10 +178,10 @@ export function createTreasuryBattlefield(canvas: HTMLCanvasElement) {
       ctx.beginPath();
       ctx.moveTo(shot.fromX + (shot.toX - shot.fromX) * tail, fromY + (shot.toY - fromY) * tail - Math.sin(Math.PI * tail) * 2.5);
       ctx.lineTo(x, y);
-      ctx.strokeStyle = shot.kind === 'ice' ? '#b1f4ff' : '#ffe4a8';
+      ctx.strokeStyle = shot.kind === 'ice' ? '#9ed3c6' : '#ffe4a8';
       ctx.lineWidth = .45;
       ctx.stroke();
-      ellipse(ctx, x, y, shot.kind === 'cannon' ? 1 : .45, shot.kind === 'cannon' ? .85 : .45, shot.kind === 'ice' ? '#dffcff' : '#604935');
+      ellipse(ctx, x, y, shot.kind === 'cannon' ? 1 : .45, shot.kind === 'cannon' ? .85 : .45, shot.kind === 'ice' ? '#c1aa75' : '#604935');
     }
     for (const pop of state.popups) {
       label(ctx, pop.text, Math.min(83, Math.max(13, pop.x)), pop.y - 5, 2.85, '#fff0b0');

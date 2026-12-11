@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { RAIDER_ART } from '../src/games/township/minigames/treasuryRoster.ts';
 import {
   computeTdRewards,
   createRescueLesson,
@@ -9,7 +10,46 @@ import {
   TOWER_PADS,
   tickTd,
   upgradeTower,
+  type MonkeyKind,
+  type TowerKind,
 } from '../src/games/township/minigames/TowerDefenseEngine.ts';
+
+test('Four waves field all twelve raider appearances, including the final chief', () => {
+  const state = createTdState();
+  for (const id of [0, 1, 2]) placeTower(state, id, 'sling');
+  const seen = new Map<number, string>();
+  const waveSizes = [0, 0, 0, 0];
+  for (let frame = 0; frame < 60 * 300 && state.phase === 'playing'; frame++) {
+    tickTd(state, 1 / 60);
+    for (const raider of state.monkeys) {
+      if (seen.has(raider.id)) continue;
+      const { skins } = RAIDER_ART[raider.kind];
+      seen.set(raider.id, skins[raider.appearance! % skins.length]);
+      waveSizes[state.wave - 1]++;
+      if (raider.kind === 'chief') assert.equal(state.wave, 4);
+    }
+  }
+  assert.equal(state.phase, 'won');
+  assert.deepEqual(waveSizes, [10, 12, 16, 20]);
+  assert.equal(new Set(seen.values()).size, 12);
+});
+
+test('Hide shields absorb sling shots and the chief escapes a net sooner', () => {
+  function hit(kind: MonkeyKind, weapon: TowerKind) {
+    const state = createTdState();
+    const raider = { ...createRescueLesson().monkeys[0], kind, x: 28, y: 18, hp: 100, maxHp: 100 };
+    state.monkeys = [raider];
+    placeTower(state, 0, weapon);
+    tickTd(state, 1 / 60);
+    return raider;
+  }
+  assert.equal(hit('shield', 'sling').hp, 90);
+  assert.equal(hit('gorilla', 'sling').hp, 84);
+  assert.equal(hit('shield', 'cannon').hp, 66);
+  const chief = hit('chief', 'ice');
+  assert.ok(chief.slowTimer > 0);
+  assert.ok(Math.abs(hit('gorilla', 'ice').slowTimer - chief.slowTimer - 1.1) < 0.001);
+});
 
 test('The opening thief steals a real bag, waits for input and returns it only after the guard shoots', () => {
   const state = createRescueLesson();

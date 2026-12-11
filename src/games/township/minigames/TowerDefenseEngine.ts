@@ -1,5 +1,5 @@
 export type TowerKind = 'sling' | 'ice' | 'cannon';
-export type MonkeyKind = 'chimp' | 'runner' | 'gorilla';
+export type MonkeyKind = 'chimp' | 'runner' | 'gorilla' | 'swarm' | 'shield' | 'chief';
 
 export interface TdPoint {
   x: number;
@@ -21,8 +21,8 @@ export interface TowerDef {
 export const TOWER_DEFS: Record<TowerKind, TowerDef> = {
   sling: {
     kind: 'sling',
-    name: 'Prak',
-    icon: '🏹',
+    name: 'Prakovníci',
+    icon: 'sling-camp',
     cost: 25,
     range: 23,
     fireRate: 0.7,
@@ -32,8 +32,8 @@ export const TOWER_DEFS: Record<TowerKind, TowerDef> = {
   },
   ice: {
     kind: 'ice',
-    name: 'Ledová',
-    icon: '❄️',
+    name: 'Lovci se sítí',
+    icon: 'net-camp',
     cost: 40,
     range: 24,
     fireRate: 0.85,
@@ -43,8 +43,8 @@ export const TOWER_DEFS: Record<TowerKind, TowerDef> = {
   },
   cannon: {
     kind: 'cannon',
-    name: 'Katapult',
-    icon: '💣',
+    name: 'Vrhači balvanů',
+    icon: 'boulder-camp',
     cost: 60,
     range: 28,
     fireRate: 1.45,
@@ -84,6 +84,7 @@ export interface PlacedTower {
 export interface TdMonkey {
   id: number;
   kind: MonkeyKind;
+  appearance?: number;
   hp: number;
   maxHp: number;
   speed: number;
@@ -126,6 +127,7 @@ export interface TdState {
   spawnTimer: number;
   wavePause: number;
   nextId: number;
+  spawnedByKind: Partial<Record<MonkeyKind, number>>;
   monkeysDefeated: number;
   bagsSaved: number;
   markedId: number | null;
@@ -134,18 +136,19 @@ export interface TdState {
 }
 
 const WAVES: { hint: string; spacing: number; enemies: MonkeyKind[] }[] = [
-  { hint: 'Blíží se první hlídka. Vrhači střílejí rychle.', spacing: 0.95,
-    enemies: ['chimp', 'chimp', 'chimp', 'runner', 'chimp'] },
-  { hint: 'Přichází silný lupič. V zatáčce ho věže zasáhnou víckrát.', spacing: 0.95,
-    enemies: ['chimp', 'runner', 'chimp', 'runner', 'chimp', 'gorilla'] },
-  { hint: 'Blíží se houf. Vrhač kamenů zasáhne celou skupinu.', spacing: 0.35,
-    enemies: ['chimp', 'chimp', 'chimp', 'chimp', 'chimp', 'chimp', 'chimp', 'chimp', 'gorilla'] },
-  { hint: 'Poslední vlna! Rychlí nosiči běží ve skupinách za sebou. Pokryj i cestu zpět.', spacing: 0.47,
+  { hint: 'Modré šerpy mají běžci. Síť je zdrží v dostřelu prakovníků.', spacing: 0.78,
+    enemies: ['chimp', 'swarm', 'chimp', 'runner', 'swarm', 'chimp', 'runner', 'swarm', 'chimp', 'runner'] },
+  { hint: 'Kožené štíty tlumí zásahy prakem. Proti štítonošům pošli vrhače balvanů.', spacing: 0.8,
+    enemies: ['swarm', 'chimp', 'runner', 'shield', 'swarm', 'runner', 'chimp', 'swarm', 'shield', 'gorilla', 'swarm', 'chimp'] },
+  { hint: 'Přibíhá houf v červené okrové barvě. Balvan zasáhne několik nájezdníků najednou.', spacing: 0.37,
+    enemies: ['swarm', 'swarm', 'chimp', 'swarm', 'gorilla', 'swarm', 'swarm', 'chimp', 'swarm',
+      'swarm', 'shield', 'swarm', 'chimp', 'swarm', 'swarm', 'gorilla'] },
+  { hint: 'S běžci přichází náčelník v bílé kožešině. Ze sítí se vyprostí rychleji. Hlídej i zpáteční cestu.', spacing: 0.47,
     enemies: [
       'runner', 'runner', 'runner', 'gorilla',
       'runner', 'runner', 'runner', 'gorilla',
       'runner', 'runner', 'runner', 'gorilla',
-      'runner', 'runner', 'gorilla', 'runner', 'runner', 'gorilla', 'runner', 'runner',
+      'runner', 'runner', 'gorilla', 'runner', 'runner', 'chief', 'runner', 'runner',
     ] },
 ];
 
@@ -169,6 +172,7 @@ export function createTdState(maxWaves = 4): TdState {
     spawnTimer: 0.6,
     wavePause: 0,
     nextId: 1,
+    spawnedByKind: {},
     monkeysDefeated: 0,
     bagsSaved: 0,
     markedId: null,
@@ -183,7 +187,7 @@ export function createRescueLesson(): TdState {
   state.rescueLesson = true;
   state.spawnQueue = [];
   state.towers.push({ padId: 2, kind: 'sling', level: 1, cooldown: 0 });
-  spawnMonkey(state, 'chimp');
+  spawnMonkey(state, 'runner');
   Object.assign(state.monkeys[0], { x: 70, y: 82, segIdx: TD_PATH.length - 1, hp: 32, maxHp: 32, speed: 12, rewardGold: 0 });
   return state;
 }
@@ -218,22 +222,30 @@ export function upgradeTower(state: TdState, padId: number): boolean {
   return true;
 }
 
+const RAIDERS: Record<MonkeyKind, { hp: number; speed: number; reward: number }> = {
+  chimp: { hp: 48, speed: 16, reward: 12 },
+  runner: { hp: 34, speed: 24, reward: 10 },
+  gorilla: { hp: 110, speed: 12, reward: 22 },
+  swarm: { hp: 12, speed: 19, reward: 3 },
+  shield: { hp: 52, speed: 14, reward: 14 },
+  chief: { hp: 110, speed: 12, reward: 28 },
+};
+
 function spawnMonkey(state: TdState, kind: MonkeyKind): void {
   const start = TD_PATH[0];
-  const cfg =
-    kind === 'runner'
-      ? { hp: state.wave >= 3 ? 38 : 34, speed: state.wave >= 3 ? 30 : 24, reward: 10 }
-      : kind === 'gorilla'
-      ? { hp: 110, speed: 12, reward: 22 }
-      : { hp: 48, speed: 16, reward: 12 };
+  const cfg = RAIDERS[kind];
+  const fastRunner = kind === 'runner' && state.wave >= 3;
+  const appearance = state.spawnedByKind[kind] ?? 0;
+  state.spawnedByKind[kind] = appearance + 1;
   const waveMult = 1 + (state.wave - 1) * 0.22 + Math.max(0, state.wave - 2) * 0.10;
-  const hp = Math.round(cfg.hp * waveMult);
+  const hp = Math.round((fastRunner ? 38 : cfg.hp) * waveMult);
   state.monkeys.push({
     id: state.nextId++,
     kind,
+    appearance,
     hp,
     maxHp: hp,
-    speed: cfg.speed,
+    speed: fastRunner ? 30 : cfg.speed,
     x: start.x,
     y: start.y,
     segIdx: 1,
@@ -243,8 +255,9 @@ function spawnMonkey(state: TdState, kind: MonkeyKind): void {
   });
 }
 
-function damageMonkey(m: TdMonkey, dmg: number, slowSec: number): void {
-  m.hp -= dmg;
+function damageMonkey(m: TdMonkey, dmg: number, tower: TowerDef): void {
+  m.hp -= m.kind === 'shield' && tower.kind === 'sling' ? Math.ceil(dmg * 0.6) : dmg;
+  const slowSec = m.kind === 'chief' ? tower.slowSec / 2 : tower.slowSec;
   if (slowSec > 0) m.slowTimer = Math.max(m.slowTimer, slowSec);
 }
 
@@ -301,11 +314,11 @@ export function tickTd(state: TdState, dt: number): void {
     if (def.aoeRadius > 0) {
       for (const m of state.monkeys) {
         if (Math.hypot(m.x - target.x, m.y - target.y) <= def.aoeRadius) {
-          damageMonkey(m, m === target ? aimedDamage : dmg, def.slowSec);
+          damageMonkey(m, m === target ? aimedDamage : dmg, def);
         }
       }
     } else {
-      damageMonkey(target, aimedDamage, def.slowSec);
+      damageMonkey(target, aimedDamage, def);
     }
   }
 

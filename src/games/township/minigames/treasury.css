@@ -18,7 +18,7 @@
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: linear-gradient(90deg, #102019e8, #14221eea 55%, #101916e8), url('/defense/woodland.webp') center / cover;
+  background: linear-gradient(90deg, #102019e8, #14221eea 55%, #101916e8), url('/defense/mammoth-trail.webp') center / cover;
   pointer-events: none;
 }
 .td-layout {
@@ -26,8 +26,8 @@
   width: min(100%, 1100px);
   display: grid;
   grid-template-columns: var(--board) minmax(0, 360px);
-  grid-template-areas: "map head" "map hud" "map stakes" "map bar" "map controls";
-  grid-template-rows: 1fr auto auto auto 1fr;
+  grid-template-areas: "map head" "map hud" "map stakes" "map roster" "map bar" "map controls";
+  grid-template-rows: 1fr auto auto auto auto 1fr;
   align-items: center;
   justify-content: center;
   column-gap: clamp(24px, 4vw, 60px);
@@ -69,7 +69,7 @@
   width: 1.15em;
   height: 1.15em;
   margin-right: 4px;
-  background: url('/defense/sack.webp') center / contain no-repeat;
+  background: url('/defense/hide-sack.webp') center / contain no-repeat;
 }
 .td-raid #td-gold::before { background-image: url('/minigames/coin.webp'); }
 .td-raid .td-speed-btn { min-width: 40px; min-height: 34px; font-size: 13px; }
@@ -95,6 +95,19 @@
 .td-raid :focus-visible { outline: 3px solid #ffe6a1; outline-offset: 2px; }
 .td-raid .td-bar { grid-area: bar; display: grid; grid-template-columns: 1fr; gap: 6px; width: 100%; margin-top: 18px; }
 .td-raid .td-bar:empty { display: none; }
+.td-roster {
+  grid-area: roster;
+  display: flex;
+  gap: 5px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 8px 0;
+  border-block: 1px solid #ad8d535e;
+}
+.td-roster[hidden] { display: none; }
+.td-roster li { flex: 1; position: relative; display: grid; justify-items: center; gap: 2px; color: var(--ivory); font: 600 12px/1.2 system-ui, sans-serif; }
+.td-roster li > img { width: 43px; height: 40px; }
+.td-roster b { position: absolute; top: 0; left: calc(50% + 8px); padding: 1px 3px; border-radius: 3px; background: #19291e; color: #ffda95; font: 700 11px/1.2 system-ui, sans-serif; }
 .td-raid .td-build-btn[data-td-kind], .td-raid .td-bar-info {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) auto;
@@ -162,6 +175,8 @@
   .td-raid .td-canvas-wrap { flex: none; align-self: center; width: var(--board); height: auto; aspect-ratio: 1; }
   .td-raid .td-hud { justify-content: flex-start; }
   .td-raid .td-speed-btn { margin-left: auto; }
+  .td-layout:has(.td-roster:not([hidden])) { --board: min(100%, max(225px, calc(100dvh - 360px))); }
+  .td-roster { margin: 0; padding: 4px 0; }
   .td-raid .td-bar { margin: 0; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(0,1fr); align-items: stretch; }
   .td-raid .td-build-btn[data-td-kind] { grid-template-columns: auto 1fr; grid-template-areas: "icon cost" "name name" "detail detail"; gap: 2px; padding: 5px 6px; min-height: 77px; font-size: 13px; }
   .td-raid .td-build-btn[data-td-kind] > .td-raid-icon { width: 36px; height: 31px; }

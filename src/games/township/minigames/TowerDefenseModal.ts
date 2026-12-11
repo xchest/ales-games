@@ -1,5 +1,6 @@
 import './treasury.css';
-import { createTreasuryBattlefield } from './TreasuryBattlefield';
+import { createTreasuryBattlefield, raiderFootY } from './TreasuryBattlefield';
+import { RAIDER_ART } from './treasuryRoster';
 import { audio } from '../../../shared/audio';
 import { coinsInBags } from '../state/expeditions';
 import {
@@ -17,10 +18,10 @@ import {
   upgradeTower,
 } from './TowerDefenseEngine';
 
-const TOWERS: Record<TowerKind, { name: string; icon: string; effect: string }> = {
-  sling: { name: 'Vrhači', icon: 'sling', effect: 'Rychlá střelba' },
-  ice: { name: 'Mrazivý totem', icon: 'ice', effect: 'Zpomaluje' },
-  cannon: { name: 'Vrhač kamenů', icon: 'cannon', effect: 'Zásah do skupiny' },
+const TOWER_EFFECT: Record<TowerKind, string> = {
+  sling: 'Rychlá střelba',
+  ice: 'Zpomalení sítí',
+  cannon: 'Zásah do houfu',
 };
 
 function defenseIcon(asset: string): string {
@@ -71,6 +72,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
         <div class="td-canvas-wrap">
           <canvas class="td-canvas" id="td-canvas" aria-label="Stezka k pokladnici. Klepni na lupiče s vakem nebo ho označ klávesou Enter." tabindex="0"></canvas>
         </div>
+        <ul class="td-roster" aria-label="Složení nájezdníků v této vlně" hidden></ul>
         <div class="td-bar" id="td-bar"></div>
         <div class="td-raid-controls">
           <p id="td-raid-hint" role="status"></p>
@@ -88,6 +90,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
   const waveEl = container.querySelector<HTMLElement>('#td-wave')!;
   const speedBtn = container.querySelector<HTMLButtonElement>('#td-speed')!;
   const barEl = container.querySelector<HTMLElement>('#td-bar')!;
+  const rosterEl = container.querySelector<HTMLElement>('.td-roster')!;
   const overlayEl = container.querySelector<HTMLElement>('#td-result-overlay')!;
   const hintEl = container.querySelector<HTMLElement>('#td-raid-hint')!;
   const startBtn = container.querySelector<HTMLButtonElement>('#td-raid-start')!;
@@ -119,8 +122,8 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       const upgCost = Math.round(def.cost * 0.85 * existing.level);
       const canUpg = existing.level < 3 && state.gold >= upgCost;
       barEl.innerHTML = `
-        <div class="td-bar-info">${defenseIcon(TOWERS[existing.kind].icon)}
-          <span>${TOWERS[existing.kind].name} · úroveň ${existing.level}<small>${padLabel}</small></span></div>
+        <div class="td-bar-info">${defenseIcon(def.icon)}
+          <span>${def.name} · úroveň ${existing.level}<small>${padLabel}</small></span></div>
         <button class="btn-primary td-build-btn" id="td-upg" ${!canUpg ? 'disabled' : ''}>
           ${existing.level >= 3 ? 'Nejvyšší úroveň' : `Vylepšit · ${upgCost} ${defenseIcon('coin')}`}
         </button>
@@ -142,9 +145,9 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
         const disabled = selectedPadId === null || state.gold < def.cost;
         return `
           <button class="m3-booster-btn td-build-btn" data-td-kind="${kind}" ${disabled ? 'disabled' : ''}>
-            ${defenseIcon(TOWERS[kind].icon)}
-            <span>${TOWERS[kind].name}</span>
-            <small>${TOWERS[kind].effect}</small>
+            ${defenseIcon(def.icon)}
+            <span>${def.name}</span>
+            <small>${TOWER_EFFECT[kind]}</small>
             <em>${def.cost}${defenseIcon('coin')}</em>
           </button>
         `;
@@ -181,7 +184,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       overlayEl.classList.remove('hidden');
       overlayEl.innerHTML = `
         <div class="m3-result win">
-          <div class="m3-result-crown">${defenseIcon('chest')}</div>
+          <div class="m3-result-crown">${defenseIcon('clan-cache')}</div>
           <h4>Pokladnice ubráněna!</h4>
           <div class="m3-result-pts" id="td-reward"></div>
           <div class="modal-actions-row">
@@ -196,7 +199,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       overlayEl.classList.remove('hidden');
       overlayEl.innerHTML = `
         <div class="m3-result lose">
-          <div class="m3-result-crown">${defenseIcon('bandit')}</div>
+          <div class="m3-result-crown">${defenseIcon('tusk-chief')}</div>
           <h4>Obrana padla</h4>
           <p class="m3-result-pts" id="td-loss"></p>
           <div class="modal-actions-row">
@@ -230,6 +233,16 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
 
   const draw = (): void => {
     drawBattlefield(state, selectedPadId, lastTs / 1000);
+    if (!state.rescueLesson && rosterEl.dataset.wave !== String(state.wave)) {
+      const counts = new Map<TdMonkey['kind'], number>();
+      for (const kind of tdWave(state.wave).enemies) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      rosterEl.innerHTML = [...counts].map(([kind, count]) => {
+        const role = RAIDER_ART[kind];
+        return `<li>${defenseIcon(role.skins[0])}<span>${role.name}</span><b>×${count}</b></li>`;
+      }).join('');
+      rosterEl.dataset.wave = String(state.wave);
+      rosterEl.hidden = false;
+    }
     setReadout(vaultEl, `Vaky ${state.vaultBags}/${state.maxVaultBags}`);
     if (goldEl.hidden !== state.rescueLesson) goldEl.hidden = state.rescueLesson;
     setReadout(goldEl, `Na stavbu ${state.gold}`);
@@ -241,9 +254,9 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
   const updateHint = (): void => {
     let hint: string;
     if (state.rescueLesson) {
-      if (state.bagsSaved) hint = 'Vak je zpět! Jednou za vlnu můžeš označit nosiče. Přímý zásah mu způsobí o polovinu větší škodu.';
-      else if (state.markUsed) hint = 'Cíl označen. Vrhači míří na nosiče a zasáhnou ho silněji.';
-      else if (state.monkeys[0]?.carryingGold) hint = 'Klepni na zlatý kruh kolem zloděje s vakem. Vrhači na něj zamíří.';
+      if (state.bagsSaved) hint = 'Cíl označen. Prakovníci získali vak zpět! Dalšího nosiče můžeš označit v příští vlně.';
+      else if (state.markUsed) hint = 'Cíl označen. Prakovníci míří na nosiče a zasáhnou ho silněji.';
+      else if (state.monkeys[0]?.carryingGold) hint = 'Klepni na zlatý kruh kolem zloděje s vakem. Prakovníci na něj zamíří.';
       else hint = 'Zloděj běží k pokladnici. Sleduj vak, až se otočí.';
     } else if (!started) {
       const rewardHint = raid ? '' : practiceRewardClaimed ? ' Nácvik už máš splněný.' : ' První výhra přinese odměnu.';
@@ -273,7 +286,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       let nearest: TdMonkey | undefined;
       let radius = Math.max(6.5, 2450 / rect.width);
       for (const m of state.monkeys) {
-        const distance = Math.hypot(m.x - nx, m.y - ny);
+        const distance = Math.hypot(m.x - nx, raiderFootY(m, state.rescueLesson) - ny);
         if (m.carryingGold && distance <= radius) {
           nearest = m;
           radius = distance;
