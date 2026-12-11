@@ -6,13 +6,87 @@ import {
   createRescueLesson,
   createTdState,
   markCarrier,
+  LONG_DEFENSE_WAVES,
   placeTower,
+  startNextTdWave,
   TOWER_PADS,
+  tdWave,
   tickTd,
   upgradeTower,
   type MonkeyKind,
   type TowerKind,
 } from '../src/games/township/minigames/TowerDefenseEngine.ts';
+
+test('Long defense has twenty authored waves and waits for the player between them', () => {
+  assert.equal(LONG_DEFENSE_WAVES, 20);
+  assert.equal(new Set(Array.from({ length: 20 }, (_, i) => tdWave(i + 1).hint)).size, 20);
+  assert.deepEqual(Array.from({ length: 20 }, (_, i) => tdWave(i + 1).enemies.length),
+    [10, 12, 16, 20, 12, 11, 18, 14, 15, 11, 17, 14, 20, 16, 20, 14, 20, 16, 22, 24]);
+
+  const state = createTdState(LONG_DEFENSE_WAVES);
+  for (const id of [0, 1, 2]) assert.ok(placeTower(state, id, 'sling'));
+  for (let frame = 0; frame < 60 * 90 && !state.awaitingNextWave; frame++) tickTd(state, 1 / 60);
+  assert.equal(state.awaitingNextWave, true);
+  assert.equal(state.wave, 1);
+  const frozen = JSON.stringify(state);
+  for (let frame = 0; frame < 600; frame++) tickTd(state, 1 / 60);
+  assert.equal(JSON.stringify(state), frozen);
+  assert.ok(upgradeTower(state, 0));
+  assert.equal(startNextTdWave(state), true);
+  assert.equal(state.wave, 2);
+  assert.equal(state.spawnQueue.length, 12);
+  assert.equal(state.awaitingNextWave, false);
+  assert.equal(startNextTdWave(state), false);
+});
+
+test('Long defense rewards rebuilding between waves, while three basic central towers fall', () => {
+  const desired: Array<[number, TowerKind]> = [
+    [0, 'sling'], [1, 'sling'], [2, 'sling'], [3, 'cannon'],
+    [4, 'ice'], [5, 'cannon'], [6, 'ice'], [7, 'cannon'],
+  ];
+  const run = (invest: boolean) => {
+    const state = createTdState(LONG_DEFENSE_WAVES);
+    for (const [pad, kind] of desired.slice(0, 3)) assert.ok(placeTower(state, pad, kind));
+    for (let frame = 0; state.phase === 'playing' && frame < 60 * 2000; frame++) {
+      tickTd(state, 1 / 60);
+      if (!state.awaitingNextWave) continue;
+      if (invest) {
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const [pad, kind] of desired) {
+            if (!state.towers.some(t => t.padId === pad) && placeTower(state, pad, kind)) {
+              changed = true;
+              break;
+            }
+          }
+          if (changed) continue;
+          for (const [pad] of desired) {
+            const tower = state.towers.find(t => t.padId === pad);
+            if (tower && tower.level < 3 && upgradeTower(state, pad)) {
+              changed = true;
+              break;
+            }
+          }
+        }
+      }
+      startNextTdWave(state);
+    }
+    return state;
+  };
+
+  const invested = run(true);
+  assert.equal(invested.phase, 'won');
+  assert.equal(invested.wave, 20);
+  assert.equal(invested.vaultBags, 6);
+  assert.equal(invested.towers.length, 8);
+  assert.ok(invested.towers.every(t => t.level === 3));
+
+  const neglected = run(false);
+  assert.equal(neglected.phase, 'lost');
+  assert.equal(neglected.wave, 11);
+  assert.equal(neglected.vaultBags, 0);
+});
 
 test('Four waves field all twelve raider appearances, including the final chief', () => {
   const state = createTdState();

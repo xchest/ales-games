@@ -134,7 +134,10 @@ export interface TdState {
   markedId: number | null;
   markUsed: boolean;
   rescueLesson: boolean;
+  awaitingNextWave: boolean;
 }
+
+export const LONG_DEFENSE_WAVES = 20;
 
 const WAVES: { hint: string; spacing: number; enemies: MonkeyKind[] }[] = [
   { hint: 'Modré šerpy mají běžci. Síť je zdrží v dostřelu prakovníků.', spacing: 0.78,
@@ -151,6 +154,53 @@ const WAVES: { hint: string; spacing: number; enemies: MonkeyKind[] }[] = [
       'runner', 'runner', 'runner', 'gorilla',
       'runner', 'runner', 'gorilla', 'runner', 'runner', 'chief', 'runner', 'runner',
     ] },
+  { hint: 'Pátá vlna střídá běžce se štítonoši. Síť drží běžce, balvan rozbíjí štíty.', spacing: 0.68,
+    enemies: ['runner', 'shield', 'chimp', 'runner', 'shield', 'swarm', 'chimp', 'gorilla', 'runner', 'shield', 'swarm', 'chimp'] },
+  { hint: 'Siláci jdou v rozestupech. Vylepši věž, která zasahuje dvě části stezky.', spacing: 0.9,
+    enemies: ['gorilla', 'chimp', 'shield', 'gorilla', 'runner', 'chimp', 'gorilla', 'shield', 'runner', 'chimp', 'chief'] },
+  { hint: 'Hustý houf potřebuje zásah balvanem. Síť ho udrží pohromadě.', spacing: 0.3,
+    enemies: ['swarm', 'swarm', 'swarm', 'chimp', 'swarm', 'runner', 'swarm', 'swarm', 'shield', 'swarm',
+      'swarm', 'chimp', 'swarm', 'gorilla', 'swarm', 'swarm', 'runner', 'swarm'] },
+  { hint: 'Dvě skupiny běžců kryjí štítonoši. Hlídej začátek i návrat od pokladnice.', spacing: 0.45,
+    enemies: ['runner', 'runner', 'shield', 'runner', 'runner', 'gorilla', 'shield', 'runner', 'runner', 'chief',
+      'shield', 'runner', 'runner', 'gorilla'] },
+  { hint: 'Devátá vlna zkouší všechny druhy obrany. Doplň chybějící typ věže.', spacing: 0.56,
+    enemies: ['chimp', 'runner', 'swarm', 'shield', 'gorilla', 'runner', 'swarm', 'chimp', 'shield', 'runner',
+      'chief', 'swarm', 'gorilla', 'runner', 'chimp'] },
+  { hint: 'Náčelníci vedou dvojice siláků. Soustřeď palbu v zatáčkách.', spacing: 0.82,
+    enemies: ['chief', 'gorilla', 'gorilla', 'shield', 'chimp', 'chief', 'gorilla', 'gorilla', 'shield', 'runner', 'chief'] },
+  { hint: 'Rychlý nápor přichází po malých skupinách. Síť nesmí zůstat bez podpory.', spacing: 0.38,
+    enemies: ['runner', 'swarm', 'runner', 'chimp', 'runner', 'swarm', 'shield', 'runner', 'chimp', 'runner',
+      'swarm', 'gorilla', 'runner', 'shield', 'runner', 'swarm', 'runner'] },
+  { hint: 'Štítová hradba tlumí praky. Balvany teď rozhodují.', spacing: 0.62,
+    enemies: ['shield', 'shield', 'chimp', 'shield', 'gorilla', 'shield', 'runner', 'shield', 'chief', 'shield',
+      'gorilla', 'shield', 'chimp', 'shield'] },
+  { hint: 'Houf vyráží téměř bez rozestupů. Zpomal ho před společným zásahem.', spacing: 0.25,
+    enemies: ['swarm', 'swarm', 'runner', 'swarm', 'swarm', 'chimp', 'swarm', 'swarm', 'shield', 'swarm',
+      'swarm', 'gorilla', 'swarm', 'runner', 'swarm', 'swarm', 'chief', 'swarm', 'swarm', 'swarm'] },
+  { hint: 'Tři náčelníci vedou smíšený oddíl. Vylepši hlavní palebná stanoviště na třetí úroveň.', spacing: 0.62,
+    enemies: ['chief', 'runner', 'shield', 'gorilla', 'chimp', 'swarm', 'chief', 'runner', 'shield', 'gorilla',
+      'chimp', 'swarm', 'chief', 'runner', 'shield', 'gorilla'] },
+  { hint: 'Běžci útočí ve dvou dlouhých proudech. Pokryj obě rovné části stezky.', spacing: 0.31,
+    enemies: ['runner', 'runner', 'runner', 'runner', 'shield', 'runner', 'runner', 'runner', 'gorilla', 'runner',
+      'runner', 'runner', 'chief', 'runner', 'runner', 'runner', 'shield', 'runner', 'runner', 'runner'] },
+  { hint: 'Střídají se siláci a štítonoši. Síť jim vezme čas, balvany sílu.', spacing: 0.78,
+    enemies: ['gorilla', 'shield', 'gorilla', 'shield', 'chief', 'gorilla', 'shield', 'gorilla', 'shield', 'chief',
+      'gorilla', 'shield', 'runner', 'gorilla'] },
+  { hint: 'Sedmnáctá vlna kombinuje rychlost a počet. Každé nepokryté místo je slabina.', spacing: 0.34,
+    enemies: ['swarm', 'runner', 'swarm', 'chimp', 'runner', 'shield', 'swarm', 'runner', 'gorilla', 'swarm',
+      'runner', 'chief', 'swarm', 'shield', 'runner', 'swarm', 'gorilla', 'runner', 'swarm', 'chimp'] },
+  { hint: 'Náčelníci přicházejí za štítovou hradbou. Označ nosiče posledního vaku.', spacing: 0.58,
+    enemies: ['shield', 'shield', 'chief', 'gorilla', 'shield', 'chief', 'runner', 'shield', 'gorilla', 'chief',
+      'shield', 'runner', 'chief', 'gorilla', 'shield', 'chief'] },
+  { hint: 'Předposlední vlna je dlouhá a pestrá. Rozhodne úplné pokrytí stezky.', spacing: 0.39,
+    enemies: ['runner', 'swarm', 'shield', 'chimp', 'gorilla', 'runner', 'swarm', 'chief', 'shield', 'runner',
+      'gorilla', 'swarm', 'chimp', 'runner', 'shield', 'chief', 'swarm', 'gorilla', 'runner', 'shield',
+      'swarm', 'runner'] },
+  { hint: 'Poslední nápor vede rada náčelníků. Využij všechna vylepšená stanoviště.', spacing: 0.43,
+    enemies: ['chief', 'runner', 'shield', 'gorilla', 'swarm', 'runner', 'chief', 'shield', 'gorilla', 'runner',
+      'swarm', 'chief', 'shield', 'runner', 'gorilla', 'chief', 'swarm', 'runner', 'shield', 'gorilla',
+      'chief', 'runner', 'shield', 'chief'] },
 ];
 
 export function tdWave(wave: number) {
@@ -180,7 +230,19 @@ export function createTdState(maxWaves = 4): TdState {
     markedId: null,
     markUsed: false,
     rescueLesson: false,
+    awaitingNextWave: false,
   };
+}
+
+export function startNextTdWave(state: TdState): boolean {
+  if (state.phase !== 'playing' || !state.awaitingNextWave || state.wave >= state.maxWaves) return false;
+  state.wave++;
+  state.spawnQueue = [...tdWave(state.wave).enemies];
+  state.spawnTimer = 0.4;
+  state.markedId = null;
+  state.markUsed = false;
+  state.awaitingNextWave = false;
+  return true;
 }
 
 // A short, separate encounter uses the same theft, targeting and return as a raid.
@@ -236,6 +298,11 @@ const RAIDERS: Record<MonkeyKind, { hp: number; speed: number; reward: number }>
 function spawnMonkey(state: TdState, kind: MonkeyKind): void {
   const start = TD_PATH[0];
   const cfg = RAIDERS[kind];
+  // Dlouhá obrana rozprostírá rozhodování o stavbě přes větší část tažení.
+  // Číslo uložené u nájezdníka je zároveň skutečná i zobrazená odměna.
+  const rewardGold = state.maxWaves === LONG_DEFENSE_WAVES
+    ? Math.max(1, Math.round(cfg.reward * 0.4))
+    : cfg.reward;
   const fastRunner = kind === 'runner' && state.wave >= 3;
   const appearance = state.spawnedByKind[kind] ?? 0;
   state.spawnedByKind[kind] = appearance + 1;
@@ -253,7 +320,7 @@ function spawnMonkey(state: TdState, kind: MonkeyKind): void {
     segIdx: 1,
     carryingGold: false,
     slowTimer: 0,
-    rewardGold: cfg.reward,
+    rewardGold,
   });
 }
 
@@ -264,7 +331,7 @@ function damageMonkey(m: TdMonkey, dmg: number, tower: TowerDef): void {
 }
 
 export function tickTd(state: TdState, dt: number): void {
-  if (state.phase !== 'playing') return;
+  if (state.phase !== 'playing' || state.awaitingNextWave) return;
   const clampedDt = Math.min(Math.max(dt, 0), 0.05);
 
   state.projectiles = state.projectiles.filter((p) => {
@@ -397,6 +464,8 @@ export function tickTd(state: TdState, dt: number): void {
   if (state.spawnQueue.length === 0 && state.monkeys.length === 0 && state.wavePause <= 0) {
     if (state.wave >= state.maxWaves) {
       state.phase = state.vaultBags > 0 ? 'won' : 'lost';
+    } else if (state.maxWaves === LONG_DEFENSE_WAVES) {
+      state.awaitingNextWave = true;
     } else {
       state.wavePause = 1.6;
     }

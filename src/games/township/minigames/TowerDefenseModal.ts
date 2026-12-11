@@ -7,8 +7,10 @@ import {
   computeTdRewards,
   createRescueLesson,
   createTdState,
+  LONG_DEFENSE_WAVES,
   markCarrier,
   placeTower,
+  startNextTdWave,
   tickTd,
   TOWER_DEFS,
   TOWER_PADS,
@@ -40,7 +42,8 @@ export interface TowerDefenseOptions {
 
 export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefenseOptions): () => void {
   const raid = opts.raid;
-  const newDefense = () => createTdState(raid ? 1 + raid.pressure : undefined);
+  let practiceWaves = 4;
+  const newDefense = () => createTdState(raid ? 1 + raid.pressure : practiceWaves);
   let state = opts.showLesson ? createRescueLesson() : newDefense();
   let started = state.rescueLesson;
   let practiceRewardClaimed = opts.practiceRewardClaimed;
@@ -75,6 +78,11 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
         <ul class="td-roster" aria-label="Složení nájezdníků v této vlně" hidden></ul>
         <div class="td-bar" id="td-bar"></div>
         <div class="td-raid-controls">
+          ${raid ? '' : `<div class="td-length" role="radiogroup" aria-labelledby="td-length-label" hidden>
+            <span id="td-length-label">Délka nácviku</span>
+            <label><input type="radio" name="td-length" value="4" checked>4 vlny</label>
+            <label><input type="radio" name="td-length" value="${LONG_DEFENSE_WAVES}">${LONG_DEFENSE_WAVES} vln</label>
+          </div>`}
           <p id="td-raid-hint" role="status"></p>
           <button class="btn-primary" id="td-raid-start">${raid ? 'Spustit nájezd' : 'Spustit nácvik'}</button>
         </div>
@@ -94,6 +102,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
   const rosterEl = container.querySelector<HTMLElement>('.td-roster')!;
   const overlayEl = container.querySelector<HTMLElement>('#td-result-overlay')!;
   const hintEl = container.querySelector<HTMLElement>('#td-raid-hint')!;
+  const lengthPicker = container.querySelector<HTMLElement>('.td-length');
   const startBtn = container.querySelector<HTMLButtonElement>('#td-raid-start')!;
   const coveredEl = container.querySelector<HTMLElement>('#td-covered');
   const startLabel = raid ? 'Spustit nájezd' : 'Spustit nácvik';
@@ -200,6 +209,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
           ${carrier ? defenseIcon('hide-sack') : ''}
         </div>
         <h4 id="td-result-title">${won ? 'Pokladnice ubráněna!' : 'Obrana padla'}</h4>
+        ${state.maxWaves === LONG_DEFENSE_WAVES ? `<p class="td-result-wave">${won ? `Odraženo všech ${state.maxWaves} vln.` : `Obrana vydržela do ${state.wave}. vlny.`}</p>` : ''}
         ${carrier ? `<p class="td-last-carrier">${RAIDER_ART[carrier.kind].single} unikl s posledním vakem.</p>` : ''}
         <div class="td-score">
           <div id="td-score">Ubráněné vaky <strong class="td-score-count">${state.vaultBags} / ${state.maxVaultBags}</strong></div>
@@ -225,6 +235,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       awarded = false;
       overlayEl.classList.add('hidden');
       layoutEl.inert = false;
+      showPracticeLengths();
       renderBar();
       draw();
       updateHint();
@@ -243,20 +254,23 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
 
   const draw = (): void => {
     drawBattlefield(state, selectedPadId, lastTs / 1000);
-    if (!state.rescueLesson && rosterEl.dataset.wave !== String(state.wave)) {
+    const rosterWave = state.awaitingNextWave ? state.wave + 1 : state.wave;
+    if (!state.rescueLesson && rosterEl.dataset.wave !== String(rosterWave)) {
       const counts = new Map<TdMonkey['kind'], number>();
-      for (const kind of tdWave(state.wave).enemies) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      for (const kind of tdWave(rosterWave).enemies) counts.set(kind, (counts.get(kind) ?? 0) + 1);
       rosterEl.innerHTML = [...counts].map(([kind, count]) => {
         const role = RAIDER_ART[kind];
         return `<li>${defenseIcon(role.skins[0])}<span>${role.name}</span><b>×${count}</b></li>`;
       }).join('');
-      rosterEl.dataset.wave = String(state.wave);
+      rosterEl.dataset.wave = String(rosterWave);
+      rosterEl.setAttribute('aria-label', `Nájezdníci ve vlně ${rosterWave}`);
       rosterEl.hidden = false;
     }
     setReadout(vaultEl, `Vaky ${state.vaultBags}/${state.maxVaultBags}`);
     if (goldEl.hidden !== state.rescueLesson) goldEl.hidden = state.rescueLesson;
     setReadout(goldEl, `Na stavbu ${state.gold}`);
-    setReadout(waveEl, state.rescueLesson ? 'Výuková vlna' : `Vlna ${state.wave}/${state.maxWaves}`);
+    const waveText = `Vlna ${state.wave}/${state.maxWaves}`;
+    setReadout(waveEl, state.rescueLesson ? 'Výuková vlna' : state.awaitingNextWave ? `${waveText} dokončena` : waveText);
     if (raid && coveredEl) setReadout(coveredEl, state.rescueLesson ? 'Výuka před nájezdem' :
       `Ve vacích ${coinsInBags(raid.loss, state.vaultBags, state.maxVaultBags)} z ${raid.loss} mincí`);
   };
@@ -270,7 +284,11 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       else hint = 'Zloděj běží k pokladnici. Sleduj vak, až se otočí.';
     } else if (!started) {
       const rewardHint = raid ? '' : practiceRewardClaimed ? ' Nácvik už máš splněný.' : ' První výhra přinese odměnu.';
-      hint = `Vyber číslo u stezky a postav obranu.${rewardHint}`;
+      hint = state.maxWaves === LONG_DEFENSE_WAVES
+        ? 'Postav obranu. Mezi vlnami máš čas vylepšovat věže a vybrat, kdy začne další útok.'
+        : `Vyber číslo u stezky a postav obranu.${rewardHint}`;
+    } else if (state.awaitingNextWave) {
+      hint = `Před ${state.wave + 1}. vlnou můžeš stavět a vylepšovat. ${tdWave(state.wave + 1).hint}`;
     } else if (state.wavePause > 0) {
       hint = `Další vlna: ${tdWave(state.wave + 1).hint}`;
     } else if (state.phase === 'playing' && state.vaultBags === 0 && state.monkeys.filter(m => m.carryingGold).length === 1) {
@@ -337,6 +355,17 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     speedBtn.textContent = `${speedMult}×`;
   });
 
+  const showPracticeLengths = (): void => {
+    if (lengthPicker) lengthPicker.hidden = started || state.rescueLesson;
+  };
+  lengthPicker?.addEventListener('change', (event) => {
+    if (started || state.rescueLesson || !(event.target instanceof HTMLInputElement)) return;
+    practiceWaves = Number(event.target.value) === LONG_DEFENSE_WAVES ? LONG_DEFENSE_WAVES : 4;
+    state.maxWaves = practiceWaves;
+    draw();
+    updateHint();
+  });
+
   startBtn.addEventListener('click', () => {
     if (state.rescueLesson) {
       if (!state.bagsSaved) return;
@@ -344,13 +373,16 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
       started = false;
       accumulated = 0;
       startBtn.textContent = startLabel;
+      showPracticeLengths();
       renderBar();
       updateHint();
       return;
     }
+    if (started && !startNextTdWave(state)) return;
     started = true;
     accumulated = 0;
     startBtn.hidden = true;
+    showPracticeLengths();
     updateHint();
     canvas.focus();
     audio.playChime();
@@ -381,12 +413,16 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     lastTs = ts;
     const prevGold = state.gold;
     const prevPhase = state.phase;
-    if (started && state.phase === 'playing') {
+    if (started && state.phase === 'playing' && !state.awaitingNextWave) {
       const step = 1 / 60;
       accumulated += dt * speedMult;
       while (accumulated >= step) {
         tickTd(state, step);
         accumulated -= step;
+      }
+      if (state.awaitingNextWave) {
+        startBtn.textContent = `Spustit ${state.wave + 1}. vlnu`;
+        startBtn.hidden = false;
       }
     }
     if (state.gold !== prevGold) renderBar();
@@ -396,6 +432,7 @@ export function openTowerDefenseModal(container: HTMLElement, opts: TowerDefense
     rafId = requestAnimationFrame(loop);
   };
 
+  showPracticeLengths();
   renderBar();
   draw();
   updateHint();
