@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BUILDINGS } from '../src/games/township/data/catalog.ts';
+import { BUILDINGS, xpForNextLevel } from '../src/games/township/data/catalog.ts';
 import {
   CONTRACTS, claimDefensePracticeReward, contractCapacity, dispatchContract, finishContract, getRaidNotice, loseRaid, repelRaid, tickBandits,
 } from '../src/games/township/state/expeditions.ts';
@@ -468,4 +468,24 @@ test('The first successful practice pays once, including legacy saves and reload
   assert.equal(claimDefensePracticeReward(loaded, reward), false);
   assert.equal(loaded.coins, balance + 120);
   assert.equal(loaded.challengePoints, town.challengePoints);
+});
+
+test('Runner receipt includes track loot and level rewards in the wallet total', () => {
+  const now = 1_000_000;
+  const state = createInitialTownshipState(now);
+  state.xp = xpForNextLevel(state.level) - 1;
+  const coinsBefore = state.coins;
+  const cashBefore = state.tcash;
+  const res = recordRunnerWin(state, now, () => 0, 20);
+
+  assert.equal(state.coins - coinsBefore, 138);
+  assert.equal(state.tcash - cashBefore, 4);
+  assert.equal(res.leveledUp, 2);
+  assert.equal(state.xp, 20);
+  assert.equal(state.inventory.glass, 1);
+  const receipt = res.rewardSummary ?? '';
+  assert.match(receipt, /\+138 mincí/);
+  assert.match(receipt, /Za vlnu 68 · z trati 20 · úroveň 2 \+50/);
+  assert.match(receipt, /\+4 💵 · \+1 🍀 · \+30 ⭐ · \+21 XP/);
+  assert.match(receipt, /\+1 bod výzvy · 🪟 Sklo/);
 });

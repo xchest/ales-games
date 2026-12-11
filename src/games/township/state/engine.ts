@@ -1308,22 +1308,24 @@ export function recordMatch3Win(state: TownshipState, now = Date.now(), pointsEa
   };
 }
 
-export function recordRunnerWin(state: TownshipState, now = Date.now(), rng = Math.random): ActionResult {
+export function recordRunnerWin(state: TownshipState, now = Date.now(), rng = Math.random, trackCoins = 0): ActionResult {
   ensureTownshipDefaults(state, now);
   const stage = state.runnerStage;
   const rewardCoins = 50 + stage * 18;
   const rewardTcash = 1;
   const stars = 30;
   const matCount = stage >= 3 ? 2 : 1;
-  const matIcons: string[] = [];
+  const materials: string[] = [];
+  const coinsBefore = state.coins;
+  const cashBefore = state.tcash;
 
   for (let i = 0; i < matCount; i++) {
     const matId = TRAIN_MATERIAL_POOL[Math.floor(rng() * TRAIN_MATERIAL_POOL.length)];
     state.inventory[matId] = (state.inventory[matId] || 0) + 1;
-    matIcons.push(ITEMS[matId].icon);
+    materials.push(`${ITEMS[matId].icon} ${ITEMS[matId].name}`);
   }
 
-  state.coins += rewardCoins;
+  state.coins += rewardCoins + trackCoins;
   state.tcash += rewardTcash;
   state.clovers = (state.clovers ?? 0) + 1;
   state.challengePoints = Math.round(((state.challengePoints ?? 0) + 1) * 100) / 100;
@@ -1331,12 +1333,21 @@ export function recordRunnerWin(state: TownshipState, now = Date.now(), rng = Ma
   state.stats.runnerWins += 1;
   incrementDailyTask(state, 'runner', 1);
   addEventStars(state, stars);
-  const leveledUp = grantXp(state, 16 + stage * 5);
+  const xp = 16 + stage * 5;
+  const leveledUp = grantXp(state, xp);
+  const coinsGained = state.coins - coinsBefore;
+  const levelCoins = coinsGained - rewardCoins - trackCoins;
+  const levelBonus = leveledUp ? ` · úroveň ${leveledUp} +${levelCoins}` : '';
 
   return {
     ok: true,
     leveledUp,
-    rewardSummary: `⚔️ Vlna ${stage} dobyta! +${rewardCoins} 🪙 +${rewardTcash} 💵 +1 🍀 ${matIcons.join(' ')} +${stars} ⭐`,
+    rewardSummary: [
+      `Vlna ${stage} dobyta · +${coinsGained} mincí`,
+      `Za vlnu ${rewardCoins} · z trati ${trackCoins}${levelBonus}`,
+      `+${state.tcash - cashBefore} 💵 · +1 🍀 · +${stars} ⭐ · +${xp} XP`,
+      `+1 bod výzvy · ${materials.join(' · ')}`,
+    ].join('\n'),
   };
 }
 

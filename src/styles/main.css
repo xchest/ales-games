@@ -3921,14 +3921,17 @@ body,
   border-radius: 12px;
   color: #fff3d4;
 }
+.training-runner .runner-footer:has(.training-finish) { width: min(100%, 370px); max-width: 100%; }
+.training-finish-change { color: #d3ddc8; font: 600 12px/1.2 system-ui, sans-serif; }
 .training-finish > strong { font: 800 17px/1.2 system-ui, sans-serif; }
 .training-finish .training-rewards {
   margin: 0;
-  white-space: normal;
+  white-space: pre-line;
   overflow-wrap: anywhere;
   color: #e8dfc7;
   font: 600 13px/1.35 system-ui, sans-serif;
 }
+.training-finish .training-rewards::first-line { color: #ffe091; font-weight: 800; }
 .training-finish button { min-height: 44px; }
 .training-record {
   width: min(100%, 440px);

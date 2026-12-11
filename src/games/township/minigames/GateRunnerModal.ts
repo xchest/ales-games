@@ -178,6 +178,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   let formationChange: TrainingFormationChange | null = null;
   let shieldFlash = 0;
   let gatesPassed = 0;
+  let finalGateSquad: number | null = null;
   const gates: GateObj[] = [];
   const enemies: EnemyWave[] = [];
   const crates: SupplyCrate[] = [];
@@ -236,6 +237,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   }
 
   function grantReward(kind: RewardKind, x: number, y: number): void {
+    if (gameState !== 'playing') return;
     if (kind === 'spread' || kind === 'rapid' || kind === 'rocket') {
       weapon = kind;
       weaponTimer = 14;
@@ -257,7 +259,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       audio.playCoin();
     } else {
       const addSquad = 4 + Math.min(4, opts.stage);
+      const before = squad;
       squad += addSquad;
+      if (!expedition) formationChange = { before, after: squad, remaining: 1.5 };
       addFloatingMsg(x, y, `+${addSquad} vojáků!`, '#4ade80');
       audio.playChime();
     }
@@ -268,6 +272,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
     formationChange = null;
     shieldFlash = 0;
     gatesPassed = 0;
+    finalGateSquad = null;
     showGateRecord();
     gates.length = 0;
     enemies.length = 0;
@@ -790,8 +795,10 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       result.querySelector('button')?.focus({ preventScroll: true });
       return;
     }
+    const sinceGate = finalGateSquad === null ? 0 : squad - finalGateSquad;
+    const gateNote = sinceGate ? `<small class="training-finish-change">${sinceGate > 0 ? '+' : '−'}${Math.abs(sinceGate)} od poslední brány</small>` : '';
     footer.innerHTML = won
-      ? `<div class="training-finish"><strong>V cíli · ${squad}</strong><p class="training-rewards"></p><button class="btn-primary btn-sm" id="run-done">Zpět do města</button></div>`
+      ? `<div class="training-finish"><strong>V cíli · ${squad}</strong>${gateNote}<p class="training-rewards"></p><button class="btn-primary btn-sm" id="run-done">Zpět do města</button></div>`
       : `<div class="m3-result lose"><strong>Jednotka padla!</strong><button class="btn-secondary btn-sm" id="run-retry">Zkusit znovu</button></div>`;
 
     const rewards = footer.querySelector('.training-rewards');
@@ -1054,6 +1061,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
             squad = Math.max(0, squad);
             formationChange = { before, after: squad, remaining: 1.5 };
             gatesPassed++;
+            if (gatesPassed === gateRows) finalGateSquad = squad;
             showGateRecord(formatGate(g), before);
             updateStatusBar();
             if (squad === 0) {

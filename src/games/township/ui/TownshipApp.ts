@@ -1149,12 +1149,9 @@ export class TownshipApp {
             return `Oddíl přivezl ${contract.coins} mincí${supplies}. Čistý výdělek po mzdě ${contract.coins - contract.wages} mincí.`;
           }
           if (expedition) return this.advanceExpedition(1);
-          const res = recordRunnerWin(this.state);
-          if (res.ok && bonusCoins > 0) {
-            this.state.coins += bonusCoins;
-            res.rewardSummary = `${res.rewardSummary ?? ''} +${bonusCoins} 🪙 bonus z tratě`.trim();
-          }
-          this.handleActionResult({ ...res, rewardSummary: undefined }, () => audio.playLevelUp());
+          const res = recordRunnerWin(this.state, Date.now(), Math.random, bonusCoins);
+          this.saveState();
+          this.renderHud();
           return res.rewardSummary;
         },
         onClose: contract ? backToContracts : () => this.closeModal(),
