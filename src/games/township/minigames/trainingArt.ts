@@ -1,11 +1,13 @@
 /** Scale the illustration to the foreground while keeping gate numbers readable on a phone. */
 export function drawTrainingGate(
-  ctx: CanvasRenderingContext2D, x: number, y: number, width: number,
-  depth: number, label: string, gain: boolean, selected: boolean,
+  ctx: CanvasRenderingContext2D, x: number, groundY: number, width: number,
+  depth: number, label: string, gain: boolean, selected: boolean, projected?: number, locked = false,
 ): void {
+  // Taller foreground poles keep both choices above the marching ranks.
+  const y = projected === undefined ? groundY : Math.min(groundY, ctx.canvas.height * 0.6);
   const height = 26 + 12 * depth;
   const top = y - height / 2;
-  const foot = y + 10 + depth * 17;
+  const foot = groundY + 10 + depth * 17;
   const hem = gain ? '#78e1cc' : '#ffc2a0';
   if (selected) {
     ctx.fillStyle = gain ? '#1fae9d39' : '#cb63413d';
@@ -39,6 +41,32 @@ export function drawTrainingGate(
   ctx.font = `900 ${Math.round(20 + 10 * depth)}px system-ui, sans-serif`;
   ctx.fillStyle = '#fff9df'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(label, x + width / 2, y, width - 28);
+
+  if (projected === undefined) return;
+  if (locked) {
+    const markX = left + 14;
+    ctx.strokeStyle = '#fff3cb';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(markX + 5, y - 2, 4, Math.PI, 0);
+    ctx.lineTo(markX + 9, y + 1);
+    ctx.stroke();
+    ctx.fillStyle = '#fff3cb';
+    ctx.fillRect(markX, y, 10, 8);
+  }
+  const total = '→ ' + projected;
+  ctx.font = '800 20px system-ui, sans-serif';
+  const tagWidth = Math.min(width - 8, Math.max(54, ctx.measureText(total).width + 16));
+  const tagTop = top + height - 1;
+  ctx.beginPath();
+  ctx.roundRect(x + (width - tagWidth) / 2, tagTop, tagWidth, 24, 5);
+  ctx.fillStyle = projected === 0 ? '#602a24' : '#263b32';
+  ctx.fill();
+  ctx.strokeStyle = hem;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#fff6db';
+  ctx.fillText(total, x + width / 2, tagTop + 12, tagWidth - 6);
 }
 
 export function paintTrainingTrail(image: HTMLImageElement, width: number, height: number) {

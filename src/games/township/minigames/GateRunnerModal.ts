@@ -145,6 +145,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   let muzzleFlash = 0;
   let shakeTimer = 0;
   let distance = 0;
+  const compareGates = !expedition && opts.stage >= 3;
+  const gateCrossingY = H - 82;
+  const gateLockY = gateCrossingY - 64;
   const gateRows = 6 + Math.min(2, Math.floor(opts.stage / 2));
   const firstGateY = 238;
   const rowSpacing = 290;
@@ -353,7 +356,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         val: rightOp === 'mul' ? 2 : rightOp === 'add' ? 5 + opts.stage * 2 : rightOp === 'div' ? 2 : 4 + opts.stage,
         hit: false,
         moving,
-        phase: i * 0.9 + 1.5,
+        phase: i * 0.9,
       });
 
       // Enemy wave between gates
@@ -480,7 +483,7 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         <button class="runner-steer" id="run-right" aria-label="Pohyb doprava"><span aria-hidden="true">→</span></button>
       </div>
       <div id="run-footer" class="runner-footer">
-        ${expedition ? `<span>Táhni po stezce nebo podrž šipku. ${routeHint}</span>` : '<span>Táhni po stezce, podrž šipku nebo použij A / D.</span>'}
+        ${expedition ? `<span>Táhni po stezce nebo podrž šipku. ${routeHint}</span>` : compareGates ? '<span>Klepni do pruhu. Oštěpy mění bránu, zámek označí konečnou nabídku.</span>' : '<span>Táhni po stezce, podrž šipku nebo použij A / D.</span>'}
       </div>
     </div>
     ${expedition ? `
@@ -660,6 +663,27 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
   });
 
   canvas.addEventListener('lostpointercapture', () => { dragging = false; });
+
+  function gateDivider(g: GateObj, time: number): number {
+    return W / 2 + (g.moving ? Math.sin(time * 1.4 + g.phase) * 14 : 0);
+  }
+
+  function gateSpan(g: GateObj, time: number) {
+    const road = getRoadBounds(g.y);
+    const divider = gateDivider(g, time);
+    const x = g.side === 'left' ? road.left + 6 : divider + 4;
+    const end = g.side === 'left' ? divider - 4 : road.right - 6;
+    return { x, width: Math.max(40, end - x), divider, depth: road.prog };
+  }
+
+  function gateResult(g: GateObj, count: number): number {
+    switch (g.op) {
+      case 'add': return count + g.val;
+      case 'mul': return count * g.val;
+      case 'sub': return Math.max(0, count - g.val);
+      case 'div': return Math.floor(count / g.val);
+    }
+  }
 
   function formatGate(g: GateObj): string {
     if (g.op === 'add') return `+${g.val}`;
@@ -944,14 +968,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
 
         // Gates
         for (const g of gates) {
-          if (expedition || g.hit) continue;
-          const bounds = getRoadBounds(g.y);
-          const shift = g.moving ? Math.sin(t * 1.4 + g.phase) * 14 : 0;
-          const gx =
-            g.side === 'left'
-              ? (bounds.left + 6 + W / 2 - 4) / 2 + shift
-              : (W / 2 + 4 + bounds.right - 6) / 2 + shift;
-          if (Math.abs(b.y - g.y) < 18 && Math.abs(b.x - gx) < 68) {
+          if (expedition || g.hit || (compareGates && g.y >= gateLockY) || Math.abs(b.y - g.y) >= 18) continue;
+          const span = gateSpan(g, t);
+          if (b.x >= span.x && b.x <= span.x + span.width) {
             if (g.op === 'add') g.val += 1;
             else if (g.op === 'sub') {
               g.val -= 1;
@@ -1044,10 +1063,10 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       for (const g of gates) {
         const previousY = g.y;
         if (!bossInArena) g.y += speed * dt;
-        if (gameState === 'playing' && !g.hit && previousY < H - 82 && g.y >= H - 82) {
+        if (gameState === 'playing' && !g.hit && previousY < gateCrossingY && g.y >= gateCrossingY) {
           // Both gates cross together. Retire the row and apply only the occupied lane.
           g.hit = true;
-          const isLeft = playerX < W / 2;
+          const isLeft = playerX < gateDivider(g, t);
           if ((g.side === 'left' && isLeft) || (g.side === 'right' && !isLeft)) {
             if (expedition) {
               if (expeditionRoute) continue;
@@ -1059,13 +1078,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
               continue;
             }
             const before = squad;
-            if (g.op === 'add') squad += g.val;
-            else if (g.op === 'mul') squad *= g.val;
-            else if (g.op === 'sub') squad -= g.val;
-            else if (g.op === 'div') squad = Math.floor(squad / g.val);
+            squad = gateResult(g, before);
             if (g.op === 'add' || g.op === 'mul') audio.playChime();
             else audio.playError();
-            squad = Math.max(0, squad);
             formationChange = { before, after: squad, remaining: 1.5 };
             gatesPassed++;
             if (gatesPassed === gateRows) finalGateSquad = squad;
@@ -1283,13 +1298,11 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
       ctx.restore();
     }
 
-    // Multiplier gates fitted inside road
+    // Only the next decision has projected totals, so two rows cannot be confused.
+    const nextGateY = compareGates ? gates.find(g => !g.hit)?.y : undefined;
     for (const g of gates) {
       if (g.hit || (expedition && expeditionRoute) || g.y < 46 || g.y > H + 40) continue;
-      const { left: roadLeft, right: roadRight, prog } = getRoadBounds(g.y);
-      const shift = g.moving ? Math.sin(t * 1.4 + g.phase) * 14 : 0;
-      const gx = (g.side === 'left' ? roadLeft + 6 : W / 2 + 4) + shift;
-      const gw = Math.max(40, g.side === 'left' ? W / 2 - 4 - (roadLeft + 6) : roadRight - 6 - (W / 2 + 4));
+      const { x: gx, width: gw, depth: prog, divider } = gateSpan(g, t);
       if (expedition) {
         const left = g.side === 'left';
         ctx.fillStyle = '#4d3021';
@@ -1310,8 +1323,9 @@ export function openGateRunnerModal(container: HTMLElement, opts: RunnerOptions)
         continue;
       }
 
-      const approaching = g.y > H - 235 && (playerX < W / 2) === (g.side === 'left');
-      drawTrainingGate(ctx, gx, g.y, gw, prog, formatGate(g), g.op === 'add' || g.op === 'mul', approaching);
+      const approaching = g.y > H - 235 && (playerX < divider) === (g.side === 'left');
+      const projected = g.y === nextGateY ? gateResult(g, squad) : undefined;
+      drawTrainingGate(ctx, gx, g.y, gw, prog, formatGate(g), g.op === 'add' || g.op === 'mul', approaching, projected, compareGates && g.y >= gateLockY);
     }
 
     // Traps & explosive barrels
