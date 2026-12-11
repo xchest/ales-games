@@ -1,0 +1,184 @@
+.td-raid.ts-modal.ts-modal-fullscreen {
+  --gold: #e8bb73;
+  --ivory: #f9edd3;
+  --line: #88724c;
+  position: relative;
+  isolation: isolate;
+  align-items: center;
+  justify-content: safe center;
+  padding: clamp(12px, 2.8vw, 42px);
+  border: 0;
+  overflow: auto;
+  background: #101a17 !important;
+  color: var(--ivory);
+  font-family: system-ui, sans-serif;
+}
+.td-raid::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(90deg, #102019e8, #14221eea 55%, #101916e8), url('/defense/woodland.webp') center / cover;
+  pointer-events: none;
+}
+.td-layout {
+  --board: min(59vw, 80dvh, 680px);
+  width: min(100%, 1100px);
+  display: grid;
+  grid-template-columns: var(--board) minmax(0, 360px);
+  grid-template-areas: "map head" "map hud" "map stakes" "map bar" "map controls";
+  grid-template-rows: 1fr auto auto auto 1fr;
+  align-items: center;
+  justify-content: center;
+  column-gap: clamp(24px, 4vw, 60px);
+}
+.td-raid .modal-head {
+  grid-area: head;
+  align-self: end;
+  align-items: start;
+  margin: 0 0 16px;
+  padding: 0 0 18px;
+  width: 100%;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid #ad8d535e;
+  box-shadow: none;
+}
+.td-heading > span { color: var(--gold); font: 700 11px/1.6 system-ui, sans-serif; letter-spacing: .18em; text-transform: uppercase; }
+.td-raid .modal-head h3 { margin: 4px 0 0; color: var(--ivory); font: 500 clamp(31px, 3.5vw, 50px)/1.01 Georgia, serif; letter-spacing: -.045em; text-wrap: balance; }
+.td-raid .modal-close, .td-raid .td-speed-btn {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid #a68d566b;
+  border-radius: 8px;
+  color: #f4ddb1;
+  background: #182b25;
+  box-shadow: none;
+}
+.td-raid .modal-close { flex: 0 0 40px; margin-left: 8px; }
+.td-raid .td-hud { grid-area: hud; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
+.td-raid .td-stat { padding: 6px 8px; background: #172620; border: 1px solid #93885b70; border-radius: 5px; color: #eee2c3; font: 650 12px/1.4 system-ui, sans-serif; }
+.td-raid #td-vault::before, .td-raid #td-gold::before {
+  content: "";
+  display: inline-block;
+  vertical-align: -.2em;
+  width: 1.15em;
+  height: 1.15em;
+  margin-right: 4px;
+  background: url('/defense/sack.webp') center / contain no-repeat;
+}
+.td-raid #td-gold::before { background-image: url('/minigames/coin.webp'); }
+.td-raid .td-speed-btn { min-width: 40px; min-height: 34px; font-size: 13px; }
+.td-raid-stakes { grid-area: stakes; display: flex; flex-wrap: wrap; gap: 3px 8px; color: var(--gold); font-size: 13px; }
+.td-raid .td-canvas-wrap {
+  grid-area: map;
+  position: relative;
+  width: var(--board);
+  height: var(--board);
+  outline: 1px solid #bca56e;
+  outline-offset: 3px;
+  background: #48553c;
+  box-shadow: 0 16px 38px #050c0980;
+}
+.td-raid .td-canvas-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 16px #281e1b45;
+  pointer-events: none;
+}
+.td-raid .td-canvas { display: block; width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+.td-raid :focus-visible { outline: 3px solid #ffe6a1; outline-offset: 2px; }
+.td-raid .td-bar { grid-area: bar; display: grid; grid-template-columns: 1fr; gap: 6px; width: 100%; margin-top: 18px; }
+.td-raid .td-bar:empty { display: none; }
+.td-raid .td-build-btn[data-td-kind], .td-raid .td-bar-info {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  grid-template-areas: "icon name cost" "icon detail cost";
+  align-items: center;
+  align-content: center;
+  column-gap: 12px;
+  justify-items: start;
+  width: 100%;
+  max-width: none;
+  min-height: 62px;
+  padding: 6px 12px;
+  text-align: left;
+  border: 1px solid #8a815965;
+  border-radius: 7px;
+  background: linear-gradient(110deg, #304537, #20332b 72%);
+  color: var(--ivory);
+  box-shadow: none;
+  text-shadow: none;
+  font: 700 15px/1.25 Georgia, serif;
+}
+.td-raid .td-build-btn[data-td-kind]:enabled:hover { background: #374e3b; border-color: var(--gold); }
+.td-raid .td-build-btn[data-td-kind]:disabled { filter: saturate(.55); opacity: .63; }
+.td-raid .td-build-btn > span { grid-area: name; }
+.td-raid .td-build-btn > small, .td-raid .td-bar-info small { display: block; grid-area: detail; font: 500 12px/1.4 system-ui, sans-serif; color: #d3d5bc; }
+.td-raid .td-build-btn > em { grid-area: cost; display: flex; align-items: center; gap: 3px; font: 700 14px/1 system-ui, sans-serif; color: var(--gold); }
+.td-raid-icon { display: inline-block; vertical-align: middle; object-fit: contain; width: 1.1em; height: 1.1em; }
+.td-raid .td-build-btn[data-td-kind] > .td-raid-icon, .td-raid .td-bar-info > .td-raid-icon { grid-area: icon; width: 45px; height: 45px; }
+.td-raid .td-bar-info { display: flex; align-items: center; }
+.td-raid .td-raid-controls { grid-area: controls; align-self: start; display: grid; gap: 14px; margin-top: 18px; }
+.td-raid-controls p { margin: 0; color: #e5dfc9; font: 500 15px/1.55 system-ui, sans-serif; }
+.td-raid :is(#td-raid-start, #td-upg, .m3-result-cta, #td-done) {
+  width: 100%;
+  max-width: none;
+  min-height: 44px;
+  border-radius: 6px;
+  border: 1px solid #ffe0a6;
+  background: linear-gradient(#edcf91, #d6aa61);
+  color: #312719;
+  box-shadow: 0 2px 0 #79603c;
+  text-shadow: none;
+  font: 750 15px/1.1 system-ui, sans-serif;
+}
+.td-raid button[hidden] { display: none; }
+.td-raid .m3-result { gap: 14px; border: 1px solid var(--line); background: #1d3128; color: var(--ivory); border-radius: 12px; box-shadow: 0 20px 70px #080f0bc7; }
+.td-raid .m3-result h4 { color: var(--ivory); font: 600 30px/1.15 Georgia, serif; }
+.td-raid .m3-result-pts { margin: 0; border: 0; background: none; color: #efcf97; font: 600 15px/1.4 system-ui, sans-serif; }
+.td-raid .m3-result-crown .td-raid-icon { width: 80px; height: 80px; }
+.td-raid .modal-actions-row { width: 100%; }
+.td-raid #td-done { border-color: var(--line); color: var(--ivory); background: #263d31; }
+
+@media (max-width: 759px) and (orientation: portrait) {
+  .td-raid.ts-modal.ts-modal-fullscreen { padding: 16px 12px; }
+  .td-layout {
+    --board: min(100%, max(240px, calc(100dvh - 295px)));
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: min(100%, 580px);
+    gap: 12px;
+  }
+  .td-raid .modal-head { align-items: center; margin: 0; padding: 0 0 10px; }
+  .td-raid .modal-head h3 { margin-top: 2px; font-size: clamp(27px, 7.5vw, 38px); }
+  .td-heading > span { font-size: 10px; }
+  .td-raid .td-canvas-wrap { flex: none; align-self: center; width: var(--board); height: auto; aspect-ratio: 1; }
+  .td-raid .td-hud { justify-content: flex-start; }
+  .td-raid .td-speed-btn { margin-left: auto; }
+  .td-raid .td-bar { margin: 0; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(0,1fr); align-items: stretch; }
+  .td-raid .td-build-btn[data-td-kind] { grid-template-columns: auto 1fr; grid-template-areas: "icon cost" "name name" "detail detail"; gap: 2px; padding: 5px 6px; min-height: 77px; font-size: 13px; }
+  .td-raid .td-build-btn[data-td-kind] > .td-raid-icon { width: 36px; height: 31px; }
+  .td-raid .td-build-btn > em { justify-self: end; font-size: 12px; }
+  .td-raid .td-build-btn > small { font-size: 10px; }
+  .td-raid .td-bar-info { padding: 4px 6px; column-gap: 6px; min-height: 46px; }
+  .td-raid .td-bar-info > .td-raid-icon { width: 30px; height: 33px; }
+  .td-raid .td-raid-controls { align-self: stretch; margin: 0; gap: 8px; }
+  .td-raid-controls p { min-height: 2.8em; font-size: 13px; line-height: 1.4; }
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  .td-raid.ts-modal.ts-modal-fullscreen { padding: 10px 14px; }
+  .td-layout { --board: min(48vw, 87dvh); column-gap: 18px; }
+  .td-raid .modal-head { padding-bottom: 4px; margin-bottom: 6px; }
+  .td-raid .modal-head h3 { font-size: 24px; }
+  .td-raid .td-bar, .td-raid .td-raid-controls { margin-top: 7px; }
+  .td-raid .td-build-btn[data-td-kind] { min-height: 34px; grid-template-columns: 30px 1fr auto; }
+  .td-raid .td-build-btn[data-td-kind] > .td-raid-icon { width: 26px; height: 26px; }
+  .td-raid-controls p { font-size: 12px; }
+}
