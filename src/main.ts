@@ -21,9 +21,14 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 function registerSw(): void {
   if ('serviceWorker' in navigator) {
+    let controller = navigator.serviceWorker.controller;
     let refreshing = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshing) return;
+      const previous = controller;
+      controller = navigator.serviceWorker.controller;
+      // The first installation claims the already loaded game. Only replacing an
+      // existing worker needs a refresh to pick up the newer app version.
+      if (!previous || !controller || previous === controller || refreshing) return;
       refreshing = true;
       window.location.reload();
     });
